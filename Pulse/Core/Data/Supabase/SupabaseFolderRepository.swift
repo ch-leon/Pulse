@@ -89,6 +89,24 @@ struct SupabaseFolderRepository: FolderRepository {
             .update(FolderIDUpdate(folderId: toFolder)).eq("id", value: id.uuidString).execute()
     }
 
+    func deletionCount(for id: Folder.ID) async throws -> FolderDeletionCount {
+        struct FolderPlace: Decodable { let id: UUID; let parentFolderId: UUID? }
+        struct ProgramPlace: Decodable { let id: UUID; let folderId: UUID? }
+        struct WorkoutPlace: Decodable { let programId: UUID; let folderId: UUID? }
+        async let folderRows: [FolderPlace] = client.from("folders")
+            .select("id,parent_folder_id").execute().value
+        async let programRows: [ProgramPlace] = client.from("programs")
+            .select("id,folder_id").execute().value
+        async let workoutRows: [WorkoutPlace] = client.from("workouts")
+            .select("program_id,folder_id").execute().value
+        let (folders, programs, workouts) = try await (folderRows, programRows, workoutRows)
+        return FolderDeletionCount(
+            deleting: id,
+            folders: folders.map { ($0.id, $0.parentFolderId) },
+            programs: programs.map { ($0.id, $0.folderId) },
+            workouts: workouts.map { ($0.programId, $0.folderId) })
+    }
+
     func deleteFolder(id: Folder.ID) async throws {
         try await client.from("folders").delete().eq("id", value: id.uuidString).execute()
     }
