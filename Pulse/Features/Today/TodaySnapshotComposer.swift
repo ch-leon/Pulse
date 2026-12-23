@@ -191,6 +191,7 @@ struct TodaySnapshotComposer {
         let f = DateFormatter()
         f.calendar = calendar
         f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = calendar.timeZone   // the same day as the plan below it
         f.dateFormat = "EEE · MMM d"
         return f.string(from: now).uppercased()
     }

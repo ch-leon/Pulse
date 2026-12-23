@@ -293,7 +293,10 @@ final class ActiveWorkoutModel {
         }
         loggedSets = snapshot.loggedSets
         startedAt = snapshot.startedAt
-        lastLoggedAt = snapshot.lastLoggedAt
+        // Copies from older builds don't say when the last set was logged. Assume a
+        // long workout at most, so an old one isn't saved as lasting for weeks.
+        lastLoggedAt = snapshot.lastLoggedAt ?? (snapshot.loggedSets.isEmpty ? nil
+            : min(.now, snapshot.startedAt.addingTimeInterval(2 * 60 * 60)))
         restEndsAt = snapshot.restEndsAt
         isActive = true
         activeSheet = nil

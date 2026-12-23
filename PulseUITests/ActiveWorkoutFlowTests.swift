@@ -234,6 +234,13 @@ final class ActiveWorkoutFlowTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [known], timeout: 20), .completed)
         log.tap()
         XCTAssertTrue(app.buttons["rest.skip"].waitForExistence(timeout: 5))
+        app.buttons["rest.skip"].tap()
+        XCTAssertTrue(app.buttons["active.actions"].waitForExistence(timeout: 5))
+        app.buttons["active.actions"].tap()
+        app.buttons["Correct logged set"].tap()
+        let logged = app.buttons["loggedSet.0"]
+        XCTAssertTrue(logged.waitForExistence(timeout: 5))
+        XCTAssertTrue(logged.label.contains("60 kg"), logged.label)
     }
 
     // BAK-312 — a long history scrolls inside the History sheet instead of

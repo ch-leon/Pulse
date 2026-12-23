@@ -244,6 +244,20 @@ final class ActiveSessionPersistenceTests: XCTestCase {
         XCTAssertEqual(ended.timeIntervalSince(lastSet), 0, accuracy: 0.01)
     }
 
+    func testAnOlderCopyWithoutASetTimeIsNotSavedAsWeeksLong() async throws {
+        let writer = MockSessionWriter()
+        let resumed = ActiveWorkoutModel(exerciseRepo: MockSwapAlternativesRepository(),
+                                         historyRepo: MockHistoryRepository(), sessionWriter: writer)
+        var old = loggedSnapshot()
+        old.lastLoggedAt = nil
+        old.startedAt = .now.addingTimeInterval(-21 * 86_400)
+        resumed.restore(from: old)
+        resumed.finishEarly()
+        await resumed.finishAndSave()
+        let saved = try XCTUnwrap(writer.saved.first)
+        XCTAssertEqual(try XCTUnwrap(saved.endedAt).timeIntervalSince(old.startedAt), 7_200, accuracy: 0.01)
+    }
+
     func testOfflineAcceptanceRemovesEditableSnapshot() async {
         let store = FileActiveSessionStore(directory: tempDir())
         let writer = MockSessionWriter()

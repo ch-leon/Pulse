@@ -23,10 +23,11 @@ final class TrainingCalendarTests: XCTestCase {
     func testAPlanEditKeepsItsDayAfterTheTimeZoneChanges() async throws {
         let before = Calendar.training
         let picked = try XCTUnwrap(before.day(fromKey: "2026-06-16"))
+        let zone = ProcessInfo.processInfo.environment["TZ"]
         setenv("TZ", "Pacific/Honolulu", 1)
         NSTimeZone.resetSystemTimeZone()
         defer {
-            unsetenv("TZ")
+            if let zone { setenv("TZ", zone, 1) } else { unsetenv("TZ") }
             NSTimeZone.resetSystemTimeZone()
         }
         XCTAssertEqual(Calendar.training, before)
