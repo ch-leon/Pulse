@@ -100,6 +100,45 @@ final class WorkoutSettingsModelTests: XCTestCase {
         XCTAssertTrue(m.deleted)
     }
 
+    /// The sheet commits its notes whenever it closes, including after a delete.
+    func testClosingTheSheetAfterDeleteDoesNotBringTheWorkoutBack() async throws {
+        let store = MockStore(seeded: true)
+        let w = try await seedWorkout(store)
+        let repo = InMemoryWorkoutRepository(store: store)
+        let m = model(store, w.id)
+        await m.load()
+        m.notes = "Typed before deleting"
+        await m.delete()
+        await m.setNotes(m.notes)
+        let fetched = try await repo.fetchWorkout(id: w.id)
+        XCTAssertNil(fetched)
+    }
+
+    func testClosingTheSheetWithUnchangedNotesWritesNothing() async throws {
+        let store = MockStore(seeded: true)
+        let w = try await seedWorkout(store)
+        let m = model(store, w.id)
+        await m.load()
+        store.forceError = true   // any write would surface an error
+        await m.setNotes(m.notes)
+        XCTAssertEqual(m.saveState, .idle)
+    }
+
+    func testAFailedDeleteKeepsTheWorkoutEditable() async throws {
+        let store = MockStore(seeded: true)
+        let w = try await seedWorkout(store)
+        let repo = InMemoryWorkoutRepository(store: store)
+        let m = model(store, w.id)
+        await m.load()
+        store.forceError = true
+        await m.delete()
+        XCTAssertFalse(m.deleted)
+        store.forceError = false
+        await m.setNotes("Still here")
+        let saved = try await repo.fetchWorkout(id: w.id)
+        XCTAssertEqual(saved?.notes, "Still here")
+    }
+
     func testScheduleOnDateWritesPlanEntry() async throws {
         let store = MockStore(seeded: true)
         let w = try await seedWorkout(store)

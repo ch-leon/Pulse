@@ -104,6 +104,9 @@ final class WorkoutSettingsModel {
     }
 
     func setNotes(_ text: String) async {
+        // The sheet commits notes whenever it closes, so an unchanged value must
+        // not rewrite the workout.
+        guard let workout, workout.notes != text else { return }
         notes = text
         await persist { $0.notes = text }
     }
@@ -123,11 +126,16 @@ final class WorkoutSettingsModel {
 
     func delete() async {
         saveState = .saving
+        // Every persist re-saves the hydrated workout, so keeping it would let
+        // the sheet's closing save bring the deleted workout back.
+        let removed = workout
+        workout = nil
         do {
             try await workoutRepo.deleteWorkout(id: workoutID)
             deleted = true
             saveState = .saved
         } catch {
+            workout = removed
             saveState = .error("Couldn't delete this workout. Try again.")
         }
     }
