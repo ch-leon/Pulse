@@ -114,6 +114,53 @@ final class WorkoutSettingsModelTests: XCTestCase {
         XCTAssertNil(fetched)
     }
 
+    /// Issue #107: a setting is saved by itself, so it can't put back an old copy of
+    /// the exercises or move the workout.
+    func testASettingLeavesTheRestOfTheWorkoutAlone() async throws {
+        let store = MockStore(seeded: false)
+        var w = Workout(name: "Push", weekdays: [1], order: 0, exercises: [], notes: "Old")
+        store.programs = [Program(name: "Other", weeks: 6, workouts: [w]),
+                          Program(name: "Current", weeks: 6, isActive: true, workouts: [])]
+        let m = model(store, w.id)
+        await m.load()
+        // Changed elsewhere while the sheet is open.
+        w.name = "Push day"
+        w.exercises = BuilderSampleData.defaultWorkoutItems.map {
+            WorkoutExercise(exercise: $0.exercise, variationID: $0.variationID, sets: $0.sets)
+        }
+        store.programs[0].workouts = [w]
+
+        await m.toggleWeekday(4)
+        await m.toggleTarget(.chest)
+        await m.setRestSeconds(120)
+        await m.setNotes("New")
+        w.weekdays = [1, 4]
+        w.targets = [.chest]
+        w.restSeconds = 120
+        w.notes = "New"
+        XCTAssertEqual(store.programs.map(\.workouts), [[w], []])
+        XCTAssertEqual(m.saveState, .saved)
+    }
+
+    /// The controls work as soon as the workout is there, before the folder list is.
+    func testAChangeMadeWhileFoldersLoadIsSaved() async throws {
+        let store = MockStore(seeded: true)
+        let w = try await seedWorkout(store)
+        let folderStore = MockStore(seeded: false)
+        folderStore.latency = .milliseconds(200)
+        let m = WorkoutSettingsModel(workoutID: w.id,
+                                     workoutRepo: InMemoryWorkoutRepository(store: store),
+                                     scheduleRepo: InMemoryScheduleRepository(store: store),
+                                     folderRepo: InMemoryFolderRepository(store: folderStore))
+        let loading = Task { await m.load() }
+        while m.weekdays.isEmpty { await Task.yield() }
+        XCTAssertEqual(m.loadState, .loading)
+        await m.setRestSeconds(120)
+        let saved = try await InMemoryWorkoutRepository(store: store).fetchWorkout(id: w.id)
+        XCTAssertEqual(saved?.restSeconds, 120)
+        await loading.value
+    }
+
     func testClosingTheSheetWithUnchangedNotesWritesNothing() async throws {
         let store = MockStore(seeded: true)
         let w = try await seedWorkout(store)
@@ -265,6 +312,10 @@ private struct SlowSaves: WorkoutRepository {
     func saveWorkout(_ workout: Workout) async throws -> Workout {
         try await Task.sleep(for: .milliseconds(50))
         return try await inner.saveWorkout(workout)
+    }
+    func saveSetting(_ setting: WorkoutSetting, for id: Workout.ID) async throws {
+        try await Task.sleep(for: .milliseconds(50))
+        try await inner.saveSetting(setting, for: id)
     }
     func deleteWorkout(id: Workout.ID) async throws { try await inner.deleteWorkout(id: id) }
 }

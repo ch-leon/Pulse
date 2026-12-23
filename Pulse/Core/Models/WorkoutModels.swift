@@ -124,6 +124,14 @@ struct Workout: Codable, Equatable, Identifiable {
     var notes: String = ""
 }
 
+/// One change made in a workout's settings sheet.
+enum WorkoutSetting: Equatable {
+    case weekdays([Int])
+    case targets([MuscleGroup])
+    case restSeconds(Int?)
+    case notes(String)
+}
+
 struct Program: Codable, Equatable, Identifiable {
     var id = UUID()
     var name: String
