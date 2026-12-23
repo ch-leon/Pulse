@@ -7,6 +7,8 @@ protocol LiveActivityHandle: AnyObject {
     var isRunning: Bool { get }
     func start(_ state: WorkoutActivityAttributes.ContentState, name: String)
     func update(_ state: WorkoutActivityAttributes.ContentState)
+    /// Returns once the updates so far, or the end, have been handed to the system.
+    func settle() async
     func end()
 }
 
@@ -19,6 +21,9 @@ final class WorkoutLiveActivityController: SkipRestTarget {
     private let model: ActiveWorkoutModel
     private let handle: LiveActivityHandle
     private let paletteProvider: () -> Palette
+    /// Tells the watch. From the lock screen the workout screen isn't being drawn, so
+    /// it may not notice the skip itself.
+    var onSkip: (() -> Void)?
 
     /// Designated initialiser — tests inject a mock handle and palette provider.
     init(model: ActiveWorkoutModel,
@@ -75,10 +80,11 @@ final class WorkoutLiveActivityController: SkipRestTarget {
     }
 
     /// SkipRestTarget — the Live Activity "Skip rest" button routes here.
-    func afterRest() {
-        guard model.belongsToCurrentAccount else { sync(); return }
-        model.afterRest()
+    func afterRest() async {
+        if model.belongsToCurrentAccount { model.afterRest() }
         sync()
+        onSkip?()
+        await handle.settle()
     }
 }
 
@@ -87,6 +93,7 @@ final class WorkoutLiveActivityController: SkipRestTarget {
 @MainActor
 final class ActivityKitHandle: LiveActivityHandle {
     private var activity: Activity<WorkoutActivityAttributes>?
+    private var ending: Task<Void, Never>?
     var isRunning: Bool { activity != nil }
 
     /// Updates go through one serial latest-wins drain instead of a detached
@@ -120,6 +127,11 @@ final class ActivityKitHandle: LiveActivityHandle {
         pusher.push(state)
     }
 
+    func settle() async {
+        await pusher.settle()
+        await ending?.value
+    }
+
     // `end()` nils `activity` synchronously (a subsequent sync() can't
     // double-end) and drops any buffered update so a stale push can't land
     // after the Activity is gone; the drain also re-checks `activity` before
@@ -128,6 +140,6 @@ final class ActivityKitHandle: LiveActivityHandle {
         pusher.cancelPending()
         let finishing = activity
         activity = nil
-        Task { await finishing?.end(nil, dismissalPolicy: .immediate) }
+        ending = Task { await finishing?.end(nil, dismissalPolicy: .immediate) }
     }
 }

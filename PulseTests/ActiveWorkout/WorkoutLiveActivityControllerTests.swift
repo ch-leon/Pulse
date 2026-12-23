@@ -87,17 +87,21 @@ final class WorkoutLiveActivityControllerTests: XCTestCase {
     }
 
     // AC10: Skip rest routes through model.afterRest then re-pushes
-    func testAfterRestAdvancesAndPushes() {
+    func testAfterRestAdvancesAndPushes() async {
         let model = freshModel()
         let (c, handle) = makeController(model)
         model.startWorkout(ActiveWorkoutSample.workout); model.beginSets(); c.sync()
         let t0 = Date(timeIntervalSince1970: 3_000_000)
         model.logSet(reps: 15, weight: 60, now: t0); c.sync() // → rest at step 0
         let before = handle.updateCount
-        c.afterRest()                                // skip rest → advance
+        var toldWatch = 0
+        c.onSkip = { toldWatch += 1 }
+        await c.afterRest()                          // skip rest → advance
         XCTAssertEqual(model.phase, .active)
         XCTAssertEqual(model.stepIdx, 1)
         XCTAssertEqual(handle.updateCount, before + 1)
+        XCTAssertEqual(handle.settledState?.phase, .active, "waits until the lock screen has it (#118)")
+        XCTAssertEqual(toldWatch, 1)
     }
 
     // Controller registers itself as the SkipRestIntent target
@@ -121,5 +125,7 @@ final class MockActivityHandle: LiveActivityHandle {
     func update(_ state: WorkoutActivityAttributes.ContentState) {
         updateCount += 1; lastState = state
     }
+    private(set) var settledState: WorkoutActivityAttributes.ContentState?
+    func settle() async { await Task.yield(); settledState = lastState }
     func end() { endCount += 1; running = false }
 }

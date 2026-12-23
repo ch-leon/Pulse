@@ -11,14 +11,16 @@ struct WorkoutLiveActivity: Widget {
             let theme = WidgetTheme(palette: context.state.palette)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    if context.state.phase == .rest {
+                    if context.isStale {
+                        EmptyView()
+                    } else if context.state.phase == .rest {
                         RestRingView(state: context.state, theme: theme)
                     } else {
                         SetLockupView(state: context.state, theme: theme)
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    UpNextView(state: context.state, theme: theme)
+                    if !context.isStale { UpNextView(state: context.state, theme: theme) }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if context.isStale {
@@ -31,12 +33,16 @@ struct WorkoutLiveActivity: Widget {
                     }
                 }
             } compactLeading: {
-                Image(systemName: context.state.phase == .rest ? "timer" : "dumbbell.fill")
+                Image(systemName: context.state.phase == .rest && !context.isStale ? "timer" : "dumbbell.fill")
                     .foregroundStyle(theme.accent)
             } compactTrailing: {
-                compactValue(context.state, theme: theme)
+                if !context.isStale { compactValue(context.state, theme: theme) }
             } minimal: {
-                compactValue(context.state, theme: theme)
+                if context.isStale {
+                    Image(systemName: "dumbbell.fill").foregroundStyle(theme.accent)
+                } else {
+                    compactValue(context.state, theme: theme)
+                }
             }
             .keylineTint(theme.accent)
         }

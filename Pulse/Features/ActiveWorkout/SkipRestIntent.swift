@@ -5,7 +5,8 @@ import AppIntents
 /// session is live.
 @MainActor
 protocol SkipRestTarget: AnyObject {
-    func afterRest()
+    /// Returns once the lock screen has been given the result.
+    func afterRest() async
 }
 
 /// Fired by the "Skip rest" button on the Live Activity. Routes into the same
@@ -23,7 +24,8 @@ struct SkipRestIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        Self.target?.afterRest()
+        // iOS may suspend the app as soon as this returns.
+        await Self.target?.afterRest()
         return .result()
     }
 }
