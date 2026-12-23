@@ -2,6 +2,12 @@
 
 Append-only log of merges and holds. Most recent first.
 
+## 2026-12-23 — MERGED — Stop losing workouts, sets and settings (PR #130)
+
+[PR 130](https://github.com/ch-leon/Pulse/pull/130) adds the reliability plan and closes #93 to #100. Merged at Leon's request. Checks and a fresh-context review passed, with medium risk. The review's smaller findings are in #131 and #132. The unfinished-workout alert and the resume banner's new choices have not been tried on a device. [Verification](runs/20261223-reliability-step-1/verification.md)
+
+**Revert:** `git revert f1519468a5b53814a8ecf2f7c05e8425b01035e3`
+
 ## 2026-12-04 — Dumbbell machine scope · BAK-353
 
 Pulse uses **Load setup** for dumbbell variations and keeps their progression history separate from tagged machines. The fix also covers resumed sessions, tagged history and explicit set corrections. [Verification](runs/20261204-dumbbell-machine-scope/verification.md) · [BAK-353](https://linear.app/bakinglions/issue/BAK-353)
