@@ -36,7 +36,9 @@ jobs:
         run: scripts/ci-rls-smoke.sh
 
   changes:
-    # A pull request that only changes documentation doesn't need a simulator.
+    # A pull request that only changes documentation doesn't need a simulator. That
+    # is only judged against main: one based on another branch can be pointed at main
+    # later without a new run, and would bring that branch's changes with it.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -49,7 +51,7 @@ jobs:
         id: app
         run: |
           app=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
             files=$(git diff --name-only --no-renames HEAD^1 HEAD)
             app=$(scripts/needs-app-tests.sh <<<"$files")
           fi

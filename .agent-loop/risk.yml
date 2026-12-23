@@ -20,6 +20,7 @@ task_label_risk:
 path_risk:
   high:
     - ".github/workflows/"     # CI definition
+    - "scripts/"               # the checks CI runs, and which tests it runs
     - "supabase/"              # SQL schema + migrations (applied to live DB by hand)
     - "secrets.xcconfig"       # credentials (gitignored, but guard the name)
     - "secrets.example.xcconfig"

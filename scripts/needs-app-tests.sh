@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 #
 # needs-app-tests.sh: reads changed file paths on stdin, one per line, and prints
-# "true" unless every one is documentation. No paths at all also prints "true", so
-# a mistake in working out the changes runs the tests rather than skipping them.
+# "false" only when every one is documentation: anything in docs/ or .agent-loop/,
+# or a Markdown file at the top of the repo. Markdown inside the app folders counts
+# as an app change, because XcodeGen bundles it. No paths at all prints "true".
 #
 set -euo pipefail
 
 files=$(cat)
-if [ -z "$files" ] || grep -qvE '^(docs|\.agent-loop)/|\.md$' <<<"$files"; then
-  echo true
-else
-  echo false
-fi
+others=$(grep -vE '^(docs|\.agent-loop)/|^[^/]+\.md$' <<<"$files") || [ $? -eq 1 ]   # 1 is "no match"
+if [ -n "$files" ] && [ -z "$others" ]; then echo false; else echo true; fi
