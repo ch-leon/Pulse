@@ -8,9 +8,6 @@ import SwiftUI
 struct YouView: View {
     @Environment(Theme.self) private var theme
     @Environment(RepositoryContainer.self) private var repos
-    /// App-wide kg/lb mirror (BAK-239): the Units row writes it so every other
-    /// tab converts immediately; `load()` re-syncs it from persisted settings.
-    @Environment(UnitsStore.self) private var unitsStore
     @State private var model: YouModel?
     @State private var path = NavigationPath()
     /// Starts a workout from a logged session's Repeat button.
@@ -65,13 +62,6 @@ struct YouView: View {
         .task {
             if model == nil { model = Self.makeModel(repos: repos) }
             await model?.load()
-            // Re-sync the app-wide mirror with what actually loaded (e.g. the
-            // preference was changed on another device) — BAK-239. Only once
-            // settings have loaded: the defaults held before that must not
-            // clobber the value AppShell already seeded.
-            if let model, model.settingsLoaded {
-                unitsStore.unit = model.settings.units
-            }
         }
     }
 
@@ -80,13 +70,12 @@ struct YouView: View {
     private static func makeModel(repos: RepositoryContainer) -> YouModel {
         if ProcessInfo.processInfo.arguments.contains("-uiTestYouError") {
             return YouModel(userRepo: InMemoryUserRepository(shouldFail: true),
-                            settingsRepo: repos.settings)
+                            settings: repos.settings)
         }
-        return YouModel(userRepo: repos.user, settingsRepo: repos.settings)
+        return YouModel(userRepo: repos.user, settings: repos.settings)
     }
 
-    private var settings: UserSettings { model?.settings ?? .default }
-    private var settingsLoaded: Bool { model?.settingsLoaded ?? false }
+    private var settings: UserSettings { repos.settings.current }
 
     // MARK: Sections
 
@@ -127,7 +116,7 @@ struct YouView: View {
 
     private var miniStatStrip: some View {
         let stats = model?.stats ?? .empty
-        let vol = VolumeFormatter.compact(stats.totalVolumeKg, unit: unitsStore.unit)
+        let vol = VolumeFormatter.compact(stats.totalVolumeKg, unit: settings.units)
         return HStack(spacing: theme.spacing[0]) {
             MiniStat(label: "STREAK", value: "\(stats.streakDays)", unit: "d", tint: .accent2)
             MiniStat(label: "SESSIONS", value: "\(stats.totalSessions)")
@@ -136,7 +125,7 @@ struct YouView: View {
     }
 
     private var errorBanner: some View {
-        Text(settingsLoaded ? "Couldn't refresh your stats. Showing saved settings."
+        Text(repos.settings.isLoaded ? "Couldn't refresh your stats. Showing saved settings."
                             : "Couldn't load your settings. Reopen this tab to try again.")
             .pulseStyle(.rowSub)
             .foregroundStyle(theme.accent2)
@@ -188,13 +177,11 @@ struct YouView: View {
         VStack(alignment: .leading, spacing: theme.spacing[2]) {
             Text("PREFERENCES").pulseStyle(.eyebrow).foregroundStyle(theme.inkSoft)
             VStack(spacing: 0) {
-                // Two options, so tapping cycles kg ⇄ lb (BAK-239). Optimistic:
-                // the shared store updates immediately so every tab converts;
-                // a failed save surfaces the model's non-fatal `saveError`.
+                // Two options, so tapping cycles kg ⇄ lb (BAK-239). A change shows
+                // on every tab straight away, even if saving it then fails.
                 Button {
                     let next: Units = settings.units == .kg ? .lb : .kg
-                    unitsStore.unit = next
-                    Task { await model?.setUnits(next) }
+                    Task { await repos.settings.update { $0.units = next } }
                 } label: {
                     PreferenceValueRow(label: "Units", value: settings.units.displayLabel)
                 }
@@ -203,18 +190,18 @@ struct YouView: View {
                 PreferenceValueRow(label: "Default rest timer", value: settings.restTimerLabel)
                 PreferenceToggleRow(label: "Auto-progress weight", isOn: Binding(
                     get: { settings.autoProgressWeight },
-                    set: { v in Task { await model?.setAutoProgress(v) } }))
+                    set: { v in Task { await repos.settings.update { $0.autoProgressWeight = v } } }))
                     .accessibilityIdentifier("you.toggle.autoProgress")
                 PreferenceToggleRow(label: "Sound on rest end", isOn: Binding(
                     get: { settings.soundOnRestEnd },
-                    set: { v in Task { await model?.setSoundOnRest(v) } }))
+                    set: { v in Task { await repos.settings.update { $0.soundOnRestEnd = v } } }))
                     .accessibilityIdentifier("you.toggle.sound")
             }
             .background(theme.surface, in: RoundedRectangle(cornerRadius: theme.radiusCard))
             .overlay(RoundedRectangle(cornerRadius: theme.radiusCard)
                 .stroke(theme.inkFaint, lineWidth: 1.5))
-            .disabled(!settingsLoaded)
-            if model?.saveError != nil {
+            .disabled(!repos.settings.isLoaded)
+            if repos.settings.saveError != nil {
                 Text("Couldn't save that change. Check your connection, then change it again.")
                     .pulseStyle(.rowSub)
                     .foregroundStyle(theme.accent2)
@@ -238,5 +225,4 @@ struct YouView: View {
     YouView()
         .environment(Theme())
         .environment(RepositoryContainer(useMock: true))
-        .environment(UnitsStore())
 }

@@ -40,10 +40,9 @@ final class TodayViewModelsTests: XCTestCase {
         XCTAssertEqual(Set(week.map(\.id)).count, 7)
     }
 
-    func testSessionRecapHoldsNameAndSubline() {
-        let r = SessionRecap(sessionID: UUID(), name: "Legs",
-                             subline: "71M · 18.7K KG · +1 PR")
-        XCTAssertEqual(r.name, "Legs")
-        XCTAssertEqual(r.subline, "71M · 18.7K KG · +1 PR")
+    func testSessionRecapFollowsTheUnitBeingShown() {
+        let r = SessionRecap(sessionID: UUID(), name: "Legs", minutes: 71, volumeKg: 18_700, prCount: 1)
+        XCTAssertEqual(r.subline(units: .kg), "71M · 18.7K KG · +1 PR")
+        XCTAssertEqual(r.subline(units: .lb), "71M · 41.2K LB · +1 PR")
     }
 }

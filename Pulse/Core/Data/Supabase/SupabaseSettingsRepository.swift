@@ -27,9 +27,12 @@ struct SupabaseSettingsRepository: SettingsRepository {
         let soundOnRestEnd: Bool
     }
 
+    /// Needs a session: without one the client asks anonymously and gets no rows,
+    /// which would read as "never changed a setting".
     func load() async throws -> UserSettings {
+        let userID = try await client.auth.session.user.id
         let rows: [SettingsRow] = try await client
-            .from("user_settings").select("*").limit(1).execute().value
+            .from("user_settings").select("*").eq("user_id", value: userID).limit(1).execute().value
         return rows.first?.toModel() ?? .default
     }
 

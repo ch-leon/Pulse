@@ -46,7 +46,7 @@ final class WorkoutSyncSnapshotUnitsTests: XCTestCase {
 
     func testSyncSnapshotBuilderCarriesModelUnits() {
         let model = makeModel()
-        model.units = .lb
+        model.settings.units = .lb
         model.startWorkout(ActiveWorkoutSample.workout)
         model.beginSets()
         let snapshot = WorkoutSyncSnapshotBuilder.make(from: model, soundOnRestEnd: true)
@@ -55,7 +55,7 @@ final class WorkoutSyncSnapshotUnitsTests: XCTestCase {
 
     func testLiveActivityContentCarriesModelUnits() {
         let model = makeModel()
-        model.units = .lb
+        model.settings.units = .lb
         model.startWorkout(ActiveWorkoutSample.workout)
         model.beginSets()
         let state = WorkoutLiveActivityContent.make(from: model, palette: .default)

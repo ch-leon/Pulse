@@ -7,6 +7,7 @@ struct WorkoutSettingsSheet: View {
     let title: String
     let onDeleted: () -> Void
     @Environment(Theme.self) private var theme
+    @Environment(RepositoryContainer.self) private var repos
     @Environment(\.dismiss) private var dismiss
     @State private var showScheduleSheet = false
     @State private var schedulePicked = Date()
@@ -99,14 +100,14 @@ struct WorkoutSettingsSheet: View {
         VStack(alignment: .leading, spacing: theme.spacing[2]) {
             StatLabel("REST TIMER")
             HStack(spacing: theme.spacing[3]) {
-                Button { Task { await model.setRestSeconds((model.restSeconds ?? 90) - 15) } } label: {
+                Button { Task { await model.setRestSeconds((model.restSeconds ?? repos.settings.current.defaultRestSeconds) - 15) } } label: {
                     Image(systemName: "minus.circle").pulseStyle(.iconLarge).foregroundStyle(theme.accent)
                 }.buttonStyle(.plain).accessibilityIdentifier("settings.rest.stepper.dec")
                 Text(model.restSeconds.map { "\($0)s" } ?? "Default")
                     .pulseStyle(.monoNumeral).foregroundStyle(theme.ink)
                     .frame(minWidth: 80)
                     .accessibilityIdentifier("settings.rest.value")
-                Button { Task { await model.setRestSeconds((model.restSeconds ?? 90) + 15) } } label: {
+                Button { Task { await model.setRestSeconds((model.restSeconds ?? repos.settings.current.defaultRestSeconds) + 15) } } label: {
                     Image(systemName: "plus.circle").pulseStyle(.iconLarge).foregroundStyle(theme.accent)
                 }.buttonStyle(.plain).accessibilityIdentifier("settings.rest.stepper.inc")
                 Spacer()

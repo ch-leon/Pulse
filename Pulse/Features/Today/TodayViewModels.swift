@@ -43,7 +43,15 @@ struct SessionRecap: Equatable, Identifiable {
     var id: UUID { sessionID }
     let sessionID: UUID
     let name: String        // "Legs"
-    let subline: String     // "71M · 18.7K KG · +1 PR"
+    let minutes: Int
+    let volumeKg: Double
+    let prCount: Int
+
+    /// "71M · 18.7K KG · +1 PR", in the unit being shown now.
+    func subline(units: Units) -> String {
+        let volume = VolumeFormatter.compact(volumeKg, unit: units)
+        return "\(minutes)M · \(volume.value)\(volume.unit) \(units.suffix.uppercased()) · +\(prCount) PR"
+    }
 }
 
 /// Everything the Today screen needs in one projection. Composed from the shared
@@ -83,7 +91,7 @@ extension TodaySnapshot {
     ]
 
     static let sampleRecap = SessionRecap(
-        sessionID: UUID(), name: "Legs", subline: "71M · 18.7K KG · +1 PR")
+        sessionID: UUID(), name: "Legs", minutes: 71, volumeKg: 18_700, prCount: 1)
 
     /// Whole-snapshot fixtures (a training day and a rest day). Used by previews
     /// and by the widget-writer tests that map a snapshot into a `WidgetSnapshot`.

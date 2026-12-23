@@ -61,6 +61,19 @@ final class RestEndNotificationTests: XCTestCase {
         XCTAssertEqual(notifier.cancelCount, 1)
     }
 
+    // Settings can arrive mid-rest, when a workout is resumed before they load.
+    func testChangingTheSoundSettingMidRestTakesEffect() {
+        let (m, notifier) = make()
+        enterRest(m)
+        m.settings.soundOnRestEnd = false
+        XCTAssertEqual(notifier.calls.last, .cancel)
+        m.settings.soundOnRestEnd = true
+        XCTAssertEqual(notifier.lastScheduledEnd, base.addingTimeInterval(90))
+        let calls = notifier.calls.count
+        m.settings.units = .lb
+        XCTAssertEqual(notifier.calls.count, calls, "other settings leave it alone")
+    }
+
     // "Skip rest" cancels the pending notification (nothing left to announce).
     func testSkipRestCancelsPendingNotification() {
         let (m, notifier) = make()

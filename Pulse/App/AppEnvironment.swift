@@ -17,7 +17,8 @@ final class RepositoryContainer {
     let stats: any StatsRepository
     let prs: any PRRepository
     let user: any UserRepository
-    let settings: any SettingsRepository
+    /// The training settings every screen reads and the You tab changes.
+    let settings: SettingsStore
     let folders: any FolderRepository
     let mockWorkoutHistory: MockHistoryRepository?
     let machines: any MachineRepository
@@ -113,7 +114,7 @@ final class RepositoryContainer {
             positions = InMemoryPositionRepository(store: mockStore)
             coverage = InMemoryCoverageRepository(preferences: coveragePreferences)
             user = InMemoryUserRepository()
-            settings = InMemorySettingsRepository()
+            settings = SettingsStore(repo: InMemorySettingsRepository())
             // `-uiTestSaveFail` makes the first save throw so the summary's
             // save-failure + retry path (BAK-31) is exercisable from a UI test.
             // `-uiTestOffline` makes every save throw a connectivity error so the
@@ -195,7 +196,7 @@ final class RepositoryContainer {
             folders = SupabaseFolderRepository(client: client)
             machines = SupabaseMachineRepository(client: client, setupCache: setupCache)
             user = SupabaseUserRepository(client: client)
-            settings = SupabaseSettingsRepository(client: client)
+            settings = SettingsStore(repo: SupabaseSettingsRepository(client: client), cache: cache)
             health = HealthKitService()
             // Mirror finished sessions to Apple Health (best-effort, opt-in) before
             // the canonical save is buffered, so a successful save exports exactly once.
