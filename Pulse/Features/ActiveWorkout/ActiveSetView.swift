@@ -10,9 +10,18 @@ struct ActiveSetView: View {
     @State private var editedReps = false
     @State private var entryRevision: Int?
     @State private var rir: Int? = nil   // unset until the lifter taps a chip
+    /// Text being typed into a stepper; nil when it isn't being edited. Held here
+    /// rather than in the field so Log can use a value the lifter typed without
+    /// pressing Done first.
+    @State private var weightDraft: String?
+    @State private var repsDraft: String?
+    @State private var confirmLeave = false
 
     @State private var cuesExpanded = false
-    private var canLogEntry: Bool { entryRevision == model.targetRevision && (model.targetLoaded || editedWeight) }
+    private var canLogEntry: Bool {
+        entryRevision == model.targetRevision
+            && (model.targetLoaded || editedWeight || NumberEntry.value(weightDraft) != nil)
+    }
 
     private var step: WorkoutStep { model.currentStep }
     private var exIdx: Int { step.exIdx }
@@ -66,6 +75,8 @@ struct ActiveSetView: View {
             entryRevision = revision
             editedWeight = false
             editedReps = false
+            weightDraft = nil
+            repsDraft = nil
             reps = model.seedReps
             weight = model.seedWeight
             rir = nil
@@ -124,8 +135,17 @@ struct ActiveSetView: View {
 
     private var topBar: some View {
         HStack {
-            Button { model.endWorkout() } label: { Image(systemName: "chevron.left").foregroundStyle(theme.ink) }
+            Button {
+                if model.loggedSets.isEmpty { model.endWorkout() } else { confirmLeave = true }
+            } label: { Image(systemName: "chevron.left").foregroundStyle(theme.ink) }
                 .accessibilityIdentifier("active.back")
+                .alert("Leave this workout?", isPresented: $confirmLeave) {
+                    Button("Finish and save") { model.finishEarly() }
+                    Button("Discard workout", role: .destructive) { model.endWorkout() }
+                    Button("Keep going", role: .cancel) {}
+                } message: {
+                    Text(LoggedSetCount.label(model.loggedSets.count) + ". Discarding deletes them.")
+                }
             Spacer()
             Text("EX \(exIdx + 1) / \(model.workout.exercises.count)")
                 .pulseStyle(.monoBody)
@@ -289,12 +309,28 @@ struct ActiveSetView: View {
                          allowsDecimal: true, idBase: "active.stepper.weight",
                          onDec: { adjustWeight(increasing: false) },
                          onInc: { adjustWeight(increasing: true) },
-                         onManualSet: { editedWeight = true; weight = model.selectedMachine(for: exIdx)?.selectable(max(0, units.toKg($0))) ?? max(0, units.toKg($0)) })
+                         draft: $weightDraft, onCommit: commitWeight)
             StepperField(label: "REPS", value: "\(reps)", accent: true,
                          allowsDecimal: false, idBase: "active.stepper.reps",
                          onDec: { editedReps = true; reps = max(0, reps - 1) }, onInc: { editedReps = true; reps += 1 },
-                         onManualSet: { editedReps = true; reps = max(0, Int($0.rounded())) })
+                         draft: $repsDraft, onCommit: commitReps)
         }
+    }
+
+    private func commitWeight() {
+        if let typed = NumberEntry.value(weightDraft) {
+            editedWeight = true
+            weight = model.selectedMachine(for: exIdx)?.selectable(units.toKg(typed)) ?? units.toKg(typed)
+        }
+        weightDraft = nil
+    }
+
+    private func commitReps() {
+        if let typed = NumberEntry.value(repsDraft) {
+            editedReps = true
+            reps = Int(typed.rounded())
+        }
+        repsDraft = nil
     }
 
     private func adjustWeight(increasing: Bool) {
@@ -338,7 +374,11 @@ struct ActiveSetView: View {
             Button("Skip") { model.skipSet() }
                 .buttonStyle(PressableButtonStyle(variant: .secondary, size: .md))
                 .accessibilityIdentifier("active.skip")
-            Button(model.logButtonLabel) { model.logSet(reps: reps, weight: weight, rir: rir) }
+            Button(model.logButtonLabel) {
+                commitWeight()
+                commitReps()
+                model.logSet(reps: reps, weight: weight, rir: rir)
+            }
                 .buttonStyle(PressableButtonStyle(variant: .primary, size: .md))
                 .frame(maxWidth: .infinity)
                 .disabled(!canLogEntry)
@@ -361,7 +401,8 @@ private struct RIRSelectorOption: Hashable {
 /// Local stepper field (the design system has no shared stepper yet). Label +
 /// `−` / value / `+`. The `−`/`+` buttons carry full 44pt hit targets (BAK-29:
 /// the old image-sized targets felt slow/unresponsive), and the value is tappable
-/// to type an exact figure (BAK-28) while the steppers stay for nudging.
+/// to type an exact figure (BAK-28) while the steppers stay for nudging. The
+/// parent owns `draft` and turns it into a value in `onCommit`.
 private struct StepperField: View {
     @Environment(Theme.self) private var theme
     let label: String
@@ -371,10 +412,9 @@ private struct StepperField: View {
     let idBase: String
     let onDec: () -> Void
     let onInc: () -> Void
-    let onManualSet: (Double) -> Void
+    @Binding var draft: String?
+    let onCommit: () -> Void
 
-    @State private var editing = false
-    @State private var draft = ""
     @FocusState private var focused: Bool
 
     private var valueColor: Color { accent ? theme.accent2 : theme.ink }
@@ -396,8 +436,10 @@ private struct StepperField: View {
     }
 
     @ViewBuilder private var valueSlot: some View {
-        if editing {
-            TextField(value, text: $draft)   // current value shown as a placeholder hint
+        if draft != nil {
+            // Current value shown as a placeholder hint. A committed draft stays
+            // nil even if the field reports its text once more while closing.
+            TextField(value, text: Binding(get: { draft ?? "" }, set: { if draft != nil { draft = $0 } }))
                 .keyboardType(allowsDecimal ? .decimalPad : .numberPad)
                 .multilineTextAlignment(.center)
                 .font(.title3.bold())
@@ -425,7 +467,7 @@ private struct StepperField: View {
     }
 
     private func stepButton(_ symbol: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button { commit(); action() } label: {
             Image(systemName: symbol)
                 .foregroundStyle(theme.ink)
                 .frame(width: 44, height: 44)        // HIG-min hit target
@@ -437,13 +479,11 @@ private struct StepperField: View {
 
     private func beginEdit() {
         draft = ""          // start fresh; the current value remains as the placeholder
-        editing = true
         focused = true
     }
 
     private func commit() {
-        if let v = Double(draft.replacingOccurrences(of: ",", with: ".")) { onManualSet(v) }
-        editing = false
+        onCommit()
         focused = false
     }
 }

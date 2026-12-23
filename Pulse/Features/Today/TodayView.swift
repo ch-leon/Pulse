@@ -11,15 +11,19 @@ struct TodayView: View {
     /// injects these from the `RepositoryContainer`; previews/tests omit them.
     private let pendingStore: PendingSessionStore?
     private let onFlushPending: (() async -> Void)?
+    /// Starts a workout from a logged session's Repeat button.
+    private let onRepeatWorkout: (Workout) -> Void
 
     /// Default initializer wires the sample mock; `AppShell` injects the real
     /// repo/callbacks (Task 8). Tests/previews inject their own model.
     init(model: TodayModel? = nil,
          pendingStore: PendingSessionStore? = nil,
-         onFlushPending: (() async -> Void)? = nil) {
+         onFlushPending: (() async -> Void)? = nil,
+         onRepeatWorkout: @escaping (Workout) -> Void = { _ in }) {
         _model = State(initialValue: model ?? TodayModel.mock())
         self.pendingStore = pendingStore
         self.onFlushPending = onFlushPending
+        self.onRepeatWorkout = onRepeatWorkout
     }
 
     var body: some View {
@@ -33,7 +37,8 @@ struct TodayView: View {
                         sessionRepo: repos.sessions,
                         workoutRepo: repos.workouts,
                         programRepo: repos.programs,
-                        exerciseRepo: repos.exercises, machineRepo: repos.machines))
+                        exerciseRepo: repos.exercises, machineRepo: repos.machines,
+                        onRepeat: onRepeatWorkout))
                 }
         }
         .task { await model.load() }

@@ -241,7 +241,12 @@ final class WorkoutBuilderModel {
                        restSeconds: restSeconds, notes: notes)
     }
 
+    /// Until the workout has loaded the draft is empty, and saving replaces the
+    /// stored workout, so an early save would wipe it.
+    var canSave: Bool { loadState == .loaded && saveState != .saving }
+
     func save() async {
+        guard canSave else { return }
         saveState = .saving
         do {
             _ = try await workoutRepo.saveWorkout(makeDraft())

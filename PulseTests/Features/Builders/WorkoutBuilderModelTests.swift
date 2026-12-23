@@ -65,6 +65,41 @@ final class WorkoutBuilderModelTests: XCTestCase {
         XCTAssertEqual(saved?.order, 7)
     }
 
+    /// Before it has loaded, the draft is empty and saving would wipe the workout.
+    func testSaveBeforeOrAfterAFailedLoadLeavesTheWorkoutAlone() async throws {
+        let store = MockStore(seeded: true)
+        let workouts = InMemoryWorkoutRepository(store: store)
+        let w = Workout(name: "Keep Me", weekdays: [1], order: 0,
+                        exercises: BuilderSampleData.defaultWorkoutItems.map {
+                            WorkoutExercise(exercise: $0.exercise, variationID: $0.variationID,
+                                            supersetGroup: $0.supersetGroup, sets: $0.sets) },
+                        targets: [])
+        _ = try await workouts.saveWorkout(w)
+        let m = WorkoutBuilderModel(workoutID: w.id,
+                                    catalog: InMemoryExerciseRepository(store: store),
+                                    workouts: workouts)
+        XCTAssertFalse(m.canSave)
+        await m.save()
+
+        store.forceError = true
+        await m.load()
+        store.forceError = false
+        XCTAssertEqual(m.loadState, .error)
+        XCTAssertFalse(m.canSave)
+        await m.save()
+
+        let untouched = try await workouts.fetchWorkout(id: w.id)
+        XCTAssertEqual(untouched?.name, "Keep Me")
+        XCTAssertEqual(untouched?.exercises.count, w.exercises.count)
+
+        await m.load()   // Try again
+        XCTAssertTrue(m.canSave)
+        m.name = "Renamed"
+        await m.save()
+        let renamed = try await workouts.fetchWorkout(id: w.id)
+        XCTAssertEqual(renamed?.name, "Renamed")
+    }
+
     func testSeededFixtureHasTwoItems() {
         let model = makeModel()
         XCTAssertEqual(model.items.count, 2)
@@ -190,6 +225,7 @@ final class WorkoutBuilderModelTests: XCTestCase {
             workoutID: UUID(),
             catalog: InMemoryExerciseRepository(store: store), workouts: workouts)
         model.name = "Draft WO"
+        model.loadState = .loaded   // saving is blocked until the workout has loaded
         await model.save()
         XCTAssertEqual(model.saveState, .saved)
         // The draft was persisted into the active program's workouts.
@@ -204,6 +240,7 @@ final class WorkoutBuilderModelTests: XCTestCase {
             workoutID: UUID(),
             catalog: InMemoryExerciseRepository(store: store),
             workouts: InMemoryWorkoutRepository(store: store))
+        model.loadState = .loaded
         await model.save()
         if case .error = model.saveState { } else { XCTFail("expected .error") }
     }

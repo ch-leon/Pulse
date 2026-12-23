@@ -99,6 +99,35 @@ final class ActiveWorkoutFlowTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["active.stepper.weight.value"].label, "47.5 kg")
     }
 
+    // Logging without the keyboard's Done uses the typed numbers, and leaving with
+    // sets logged asks first instead of deleting them.
+    func testTypedWeightIsLoggedWithoutDoneAndLeavingAsksFirst() {
+        continueAfterFailure = false
+        let app = launch()
+        startAndBegin(app)
+        app.staticTexts["active.stepper.weight.value"].tap()
+        let field = app.textFields["active.stepper.weight.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.typeText("47.5")
+        app.buttons["active.log"].tap()
+        let skipRest = app.buttons["rest.skip"]
+        if skipRest.waitForExistence(timeout: 3) { skipRest.tap() }
+
+        let back = app.buttons["active.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 3))
+        back.tap()
+        let leave = app.alerts["Leave this workout?"]
+        XCTAssertTrue(leave.waitForExistence(timeout: 3))
+        leave.buttons["Keep going"].tap()
+        XCTAssertTrue(app.buttons["active.log"].waitForExistence(timeout: 3))
+
+        app.buttons["active.actions"].tap()
+        app.buttons["Correct logged set"].tap()
+        let logged = app.buttons["loggedSet.0"]
+        XCTAssertTrue(logged.waitForExistence(timeout: 3))
+        XCTAssertTrue(logged.label.contains("47.5 kg"), logged.label)
+    }
+
     // BAK-31 — a failed save is visible and retryable; a successful retry returns
     // to the tab bar (the workout is never silently dropped).
     func testSaveFailureSurfacesErrorThenRetrySucceeds() {

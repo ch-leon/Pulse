@@ -11,13 +11,11 @@ struct TodayHeroCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: theme.spacing[4]) {
             if let card {
-                Eyebrow(card.eyebrow, emphasis: 0.85)
-                    .foregroundStyle(theme.onAccent.opacity(0.85))
+                Eyebrow(card.eyebrow, color: theme.onAccent.opacity(0.85))
                 lockup(card)
                 footer(card)
             } else {
-                Eyebrow(doneToday ? "TODAY · LOGGED" : "TODAY · REST DAY", emphasis: 0.85)
-                    .foregroundStyle(theme.onAccent.opacity(0.85))
+                Eyebrow(doneToday ? "TODAY · LOGGED" : "TODAY · REST DAY", color: theme.onAccent.opacity(0.85))
                 Text(doneToday ? "Workout logged." : "Rest day.")
                     .pulseStyle(.h2)
                     .foregroundStyle(theme.onAccent)
@@ -37,8 +35,7 @@ struct TodayHeroCard: View {
         HStack(alignment: .top, spacing: theme.spacing[4]) {
             PosterNumeral(value: card.exerciseCount, size: 72, color: theme.onAccent)
             VStack(alignment: .leading, spacing: theme.spacing[0]) {
-                Eyebrow(card.dayLabel, emphasis: 0.85)
-                    .foregroundStyle(theme.onAccent.opacity(0.85))
+                Eyebrow(card.dayLabel, color: theme.onAccent.opacity(0.85))
                 Text(card.name)
                     .pulseStyle(.h2)
                     .foregroundStyle(theme.onAccent)
@@ -50,8 +47,7 @@ struct TodayHeroCard: View {
 
     private func footer(_ card: TodayWorkoutCard) -> some View {
         HStack(alignment: .center) {
-            Eyebrow(card.footerEyebrow, emphasis: 0.85)
-                .foregroundStyle(theme.onAccent.opacity(0.85))
+            Eyebrow(card.footerEyebrow, color: theme.onAccent.opacity(0.85))
             Spacer()
             Button(action: onStart) {
                 HStack(spacing: 6) {

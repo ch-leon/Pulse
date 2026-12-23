@@ -212,23 +212,41 @@ final class SessionDetailModelTests: XCTestCase {
                       "both members must still be named")
     }
 
-    func testDuplicateAndRepeatInvokeHooks() async {
+    func testRepeatStartsTheSessionsWorkout() async {
         let store = MockStore()
         let id = anySessionID(store)
-        var duplicated: WorkoutSession.ID?
-        var repeated: WorkoutSession.ID?
+        var repeated: Workout?
         let m = SessionDetailModel(
             sessionID: id,
             sessionRepo: InMemorySessionRepository(store: store),
             workoutRepo: InMemoryWorkoutRepository(store: store),
             programRepo: InMemoryProgramRepository(store: store),
             exerciseRepo: InMemoryExerciseRepository(store: store),
-            onDuplicate: { duplicated = $0 },
+            onRepeat: { repeated = $0 })
+        XCTAssertFalse(m.canRepeat)
+        await m.load()
+        XCTAssertTrue(m.canRepeat)
+        m.repeatWorkout()
+        XCTAssertNotNil(repeated)
+        XCTAssertEqual(repeated?.id, store.sessions.first { $0.id == id }?.workoutID)
+    }
+
+    func testRepeatIsUnavailableOnceTheWorkoutIsDeleted() async {
+        let store = MockStore()
+        let id = anySessionID(store)
+        let index = store.sessions.firstIndex { $0.id == id }!
+        store.sessions[index].workoutID = nil
+        var repeated: Workout?
+        let m = SessionDetailModel(
+            sessionID: id,
+            sessionRepo: InMemorySessionRepository(store: store),
+            workoutRepo: InMemoryWorkoutRepository(store: store),
+            programRepo: InMemoryProgramRepository(store: store),
+            exerciseRepo: InMemoryExerciseRepository(store: store),
             onRepeat: { repeated = $0 })
         await m.load()
-        m.duplicate()
+        XCTAssertFalse(m.canRepeat)
         m.repeatWorkout()
-        XCTAssertEqual(duplicated, id)
-        XCTAssertEqual(repeated, id)
+        XCTAssertNil(repeated)
     }
 }

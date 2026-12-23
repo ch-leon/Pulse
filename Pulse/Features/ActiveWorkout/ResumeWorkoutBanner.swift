@@ -13,7 +13,9 @@ struct ResumeWorkoutBanner: View {
     let startedAt: Date
     let loggedSetCount: Int
     let onResume: () -> Void
+    let onFinish: () -> Void
     let onDiscard: () -> Void
+    @State private var confirmDiscard = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.spacing[2]) {
@@ -22,7 +24,7 @@ struct ResumeWorkoutBanner: View {
                     .pulseStyle(.eyebrow)
                     .foregroundStyle(theme.onAccent.opacity(0.8))
                 Spacer()
-                Button(action: onDiscard) {
+                Button { if loggedSetCount == 0 { onDiscard() } else { confirmDiscard = true } } label: {
                     Image(systemName: "xmark")
                         .pulseStyle(.iconSmall)
                         .foregroundStyle(theme.onAccent.opacity(0.8))
@@ -30,6 +32,13 @@ struct ResumeWorkoutBanner: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Discard workout")
                 .accessibilityIdentifier("resume.discard")
+                .alert("Discard this workout?", isPresented: $confirmDiscard) {
+                    Button("Finish and save", action: onFinish)
+                    Button("Discard workout", role: .destructive, action: onDiscard)
+                    Button("Keep it", role: .cancel) {}
+                } message: {
+                    Text(LoggedSetCount.label(loggedSetCount) + ". Discarding deletes them.")
+                }
             }
             Text(workoutName)
                 .pulseStyle(.rowTitle)
@@ -64,13 +73,18 @@ struct ResumeWorkoutBanner: View {
     private var subline: String {
         let mins = max(0, Int(Date.now.timeIntervalSince(startedAt) / 60))
         let time = mins < 1 ? "just now" : "\(mins) min ago"
-        let sets = loggedSetCount == 1 ? "1 set logged" : "\(loggedSetCount) sets logged"
-        return "Started \(time) · \(sets)"
+        return "Started \(time) · \(LoggedSetCount.label(loggedSetCount))"
+    }
+}
+
+enum LoggedSetCount {
+    static func label(_ count: Int) -> String {
+        count == 1 ? "1 set logged" : "\(count) sets logged"
     }
 }
 
 #Preview {
     ResumeWorkoutBanner(workoutName: "Push Day", startedAt: .now.addingTimeInterval(-1500),
-                        loggedSetCount: 6, onResume: {}, onDiscard: {})
+                        loggedSetCount: 6, onResume: {}, onFinish: {}, onDiscard: {})
         .environment(Theme())
 }

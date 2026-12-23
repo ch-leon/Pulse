@@ -60,6 +60,37 @@ final class YouModelTests: XCTestCase {
         XCTAssertEqual(persisted?.soundOnRestEnd, false)
     }
 
+    private static let custom = UserSettings(units: .lb, defaultRestSeconds: 180,
+                                             autoProgressWeight: false, soundOnRestEnd: false)
+
+    func testSettingsStillLoadWhenStatsFail() async {
+        let repo = InMemorySettingsRepository(initial: Self.custom)
+        let model = makeModel(user: InMemoryUserRepository(shouldFail: true), settings: repo)
+        await model.load()
+        guard case .failed = model.phase else { return XCTFail("expected .failed, got \(model.phase)") }
+        XCTAssertTrue(model.settingsLoaded)
+        XCTAssertEqual(model.settings, Self.custom)
+
+        // One toggle must not reset the others.
+        await model.setAutoProgress(true)
+        var expected = Self.custom
+        expected.autoProgressWeight = true
+        let persisted = try? await repo.load()
+        XCTAssertEqual(persisted, expected)
+    }
+
+    func testSettingsThatFailedToLoadCannotBeChanged() async {
+        let model = makeModel(settings: InMemorySettingsRepository(shouldFailLoad: true))
+        await model.load()
+        XCTAssertFalse(model.settingsLoaded)
+        XCTAssertNotNil(model.profile)   // the rest of the screen still loads
+        await model.setAutoProgress(false)
+        await model.setSoundOnRest(false)
+        await model.setUnits(.lb)
+        XCTAssertEqual(model.settings, .default)
+        XCTAssertNil(model.saveError)
+    }
+
     func testFailedSaveSurfacesErrorWithoutReverting() async {
         let repo = InMemorySettingsRepository(shouldFailSave: true)
         let model = makeModel(settings: repo)

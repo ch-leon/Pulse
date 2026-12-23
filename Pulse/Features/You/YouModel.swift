@@ -11,14 +11,19 @@ enum LoadPhase: Equatable {
 /// Palette is NOT owned here — the swatch picker writes `Theme` directly. On a
 /// repo failure, `load()` enters a non-fatal `.failed` state but keeps `settings`
 /// at last-known/default so the screen still renders and the palette picker stays
-/// usable. Toggle saves are optimistic; a failed save surfaces `saveError` without
-/// reverting (product decision: keep it simple, surface a non-fatal error).
+/// usable. Settings load independently of the profile and stats, and can't be
+/// changed until they have: a save writes every setting, so saving over defaults
+/// would reset the ones that never loaded. Toggle saves are optimistic; a failed
+/// save surfaces `saveError` without reverting (product decision: keep it simple,
+/// surface a non-fatal error).
 @MainActor
 @Observable
 final class YouModel {
     private(set) var profile: UserProfile?
     private(set) var stats: ProfileStats?
     private(set) var settings: UserSettings = .default
+    /// True once the stored settings have loaded at least once.
+    private(set) var settingsLoaded = false
     private(set) var phase: LoadPhase = .loading
     /// Non-fatal error from a failed preference save (nil when the last save succeeded).
     private(set) var saveError: String?
@@ -33,34 +38,39 @@ final class YouModel {
 
     func load() async {
         phase = .loading
+        async let profileTask = userRepo.currentProfile()
+        async let statsTask = userRepo.profileSummary()
+        async let settingsTask = settingsRepo.load()
+        // Non-fatal: keep last-known/default values; the screen still renders.
+        var failure: Error?
         do {
-            async let profileTask = userRepo.currentProfile()
-            async let statsTask = userRepo.profileSummary()
-            async let settingsTask = settingsRepo.load()
-            let (p, s, set) = try await (profileTask, statsTask, settingsTask)
+            settings = try await settingsTask
+            settingsLoaded = true
+        } catch { failure = error }
+        do {
+            let (p, s) = try await (profileTask, statsTask)
             profile = p
             stats = s
-            settings = set
-            phase = .loaded
-        } catch {
-            // Non-fatal: keep last-known/default settings; the screen still renders.
-            phase = .failed(String(describing: error))
-        }
+        } catch { failure = failure ?? error }
+        phase = failure.map { .failed(String(describing: $0)) } ?? .loaded
     }
 
     /// Switch kg↔lb (BAK-239). Optimistic like the toggles: the new unit shows
     /// immediately; a failed save surfaces `saveError` without reverting.
     func setUnits(_ units: Units) async {
+        guard settingsLoaded else { return }
         settings.units = units
         await persist()
     }
 
     func setAutoProgress(_ on: Bool) async {
+        guard settingsLoaded else { return }
         settings.autoProgressWeight = on
         await persist()
     }
 
     func setSoundOnRest(_ on: Bool) async {
+        guard settingsLoaded else { return }
         settings.soundOnRestEnd = on
         await persist()
     }

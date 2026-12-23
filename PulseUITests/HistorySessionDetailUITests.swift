@@ -74,8 +74,12 @@ final class HistorySessionDetailUITests: XCTestCase {
         let app = openHistory()
         openFirstSession(app)
         XCTAssertTrue(app.staticTexts["Bench Press"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["session.duplicate"].exists)
-        XCTAssertTrue(app.buttons["session.repeat"].exists)
+        XCTAssertFalse(app.buttons["session.duplicate"].exists)
+        // Repeat opens the same workout, ready to begin.
+        let repeatButton = app.buttons["session.repeat"]
+        for _ in 0..<3 where !repeatButton.isHittable { app.swipeUp() }
+        repeatButton.tap()
+        XCTAssertTrue(app.buttons["pre.begin"].waitForExistence(timeout: 5))
     }
 
     // AC15 — back from Session Detail returns to History; back again to You.

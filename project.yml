@@ -37,6 +37,8 @@ targets:
         GitCommit: unknown
         BuildDate: unknown
         UILaunchScreen: {}
+        # Both palettes are dark, so system lists and sheets must not follow light mode.
+        UIUserInterfaceStyle: Dark
         NSSupportsLiveActivities: true
         # HealthKit (Apple Health integration): read steps + bodyweight, write workouts + bodyweight.
         NSHealthShareUsageDescription: Pulse reads your step count and bodyweight from Apple Health to show your daily activity and track progress.
