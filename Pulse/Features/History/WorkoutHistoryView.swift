@@ -24,7 +24,7 @@ struct WorkoutHistoryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(theme.bg.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
-        .task {
+        .task(id: weightUnit) {
             model.units = weightUnit   // volume labels display-convert (BAK-239)
             await model.load()
         }

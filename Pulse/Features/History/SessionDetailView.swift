@@ -28,7 +28,7 @@ struct SessionDetailView: View {
                             catalog: model.correctionCatalog, machines: model.correctionMachines,
                             save: { set, exercise in try await model.correctSet(set, exercise: exercise) })
         }
-        .task {
+        .task(id: weightUnit) {
             model.units = weightUnit   // weight/volume strings display-convert (BAK-239)
             await model.load()
         }

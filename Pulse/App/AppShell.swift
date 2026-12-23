@@ -79,7 +79,6 @@ struct AppShell: View {
             // fresh exercise ids per launch, so per-id seeding can't reach it.
             machineRepo: container.machines)
         session.positionRepository = container.positions
-        session.settings = container.settings.current
         _session = State(initialValue: session)
         let launcher = WorkoutLauncher(session: session, store: sessionStore)
         _launcher = State(initialValue: launcher)
@@ -179,7 +178,7 @@ struct AppShell: View {
         .onChange(of: todayModel.cycle) { _, cycle in
             session.rotationWorkoutIDs = Set(cycle?.workoutIDs ?? [])
         }
-        .onChange(of: container.settings.current) { _, settings in session.settings = settings }
+        .onChange(of: container.settings.current, initial: true) { _, settings in session.settings = settings }
         .onChange(of: scenePhase) { _, phase in
             // Returning to the foreground is a good moment to retry a pending sync.
             if phase == .active {

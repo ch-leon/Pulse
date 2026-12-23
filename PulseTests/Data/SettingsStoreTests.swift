@@ -75,6 +75,18 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertFalse(settings.current.autoProgressWeight)
     }
 
+    func testSavesAreSentInOrder() async throws {
+        let repo = SlowSettings(slowFirstSave: true)
+        let settings = store(repo)
+        try await settings.load()
+        let first = Task { await settings.update { $0.units = .lb } }
+        while settings.current.units != .lb { await Task.yield() }
+        await settings.update { $0.units = .kg }
+        await first.value
+        let stored = try await repo.load()
+        XCTAssertEqual(stored.units, .kg, "the last change is the one that stays")
+    }
+
     // MARK: Without signal
 
     func testAnOfflineLaunchKeepsTheLastKnownSettings() async throws {
@@ -126,6 +138,44 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(store(InMemorySettingsRepository()).current, .default, "nothing kept for the new account")
     }
 
+    func testAChangeAfterSomeoneElseSignsInIsIgnoredUntilTheirsLoad() async throws {
+        let repo = SlowSettings()
+        let settings = store(repo)
+        try await settings.load()
+        account = UUID()
+        await settings.update { $0.units = .lb }
+        XCTAssertEqual(settings.current, .default)
+        XCTAssertEqual(repo.saves, 0)
+    }
+
+    func testASaveThatFinishesForSomeoneElseIsNotKeptForThem() async throws {
+        let repo = SlowSettings()
+        let settings = store(repo)
+        try await settings.load()
+        let change = Task { await settings.update { $0.units = .lb } }
+        while repo.saves < 1 { await Task.yield() }
+        account = UUID()
+        await change.value
+        XCTAssertEqual(store(InMemorySettingsRepository()).current, .default)
+    }
+
+    func testSigningBackInDuringALoadDoesNotUnlockTheDefaults() async throws {
+        let first = account
+        let repo = SlowSettings(Self.custom)
+        let settings = store(repo)
+        let load = Task { try? await settings.load() }
+        while repo.loads < 1 { await Task.yield() }
+        account = UUID()
+        let other = Task { try? await settings.load() }
+        while repo.loads < 2 { await Task.yield() }
+        account = first
+        await load.value
+        XCTAssertFalse(settings.isLoaded && settings.current != Self.custom)
+        await other.value
+        try await settings.load()
+        XCTAssertEqual(settings.current, Self.custom)
+    }
+
     func testAWaitingSaveIsNotSentForSomeoneElse() async throws {
         let repo = SlowSettings()
         let settings = store(repo)
@@ -159,7 +209,11 @@ private final class SlowSettings: SettingsRepository {
     private(set) var loads = 0
     private(set) var saves = 0
     private var saved: UserSettings
-    init(_ settings: UserSettings = .default) { saved = settings }
+    private let slowFirstSave: Bool
+    init(_ settings: UserSettings = .default, slowFirstSave: Bool = false) {
+        saved = settings
+        self.slowFirstSave = slowFirstSave
+    }
     func load() async throws -> UserSettings {
         let value = saved
         loads += 1
@@ -168,7 +222,7 @@ private final class SlowSettings: SettingsRepository {
     }
     func save(_ settings: UserSettings) async throws {
         saves += 1
-        try await Task.sleep(for: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(slowFirstSave && saves == 1 ? 150 : 50))
         saved = settings
     }
 }

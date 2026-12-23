@@ -44,8 +44,8 @@ final class SettingsStore {
         if edits == self.edits {
             current = stored
             cache?.save(stored, key: Self.cacheKey)
+            isLoaded = true
         }
-        isLoaded = true
     }
 
     /// Changes settings straight away, then saves them.

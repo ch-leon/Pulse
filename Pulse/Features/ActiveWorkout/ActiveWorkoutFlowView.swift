@@ -92,6 +92,7 @@ struct ActiveWorkoutFlowView: View {
         // History that lands after the wait ran out leaves `targetLoaded` as it was.
         .onChange(of: model.canConfirmWatchTarget) { watchBridge?.sync() }
         .onChange(of: model.watchTargetID) { watchBridge?.sync() }
+        .onChange(of: model.settings) { liveActivity?.sync(); watchBridge?.sync() }
         .onChange(of: theme.palette) { liveActivity?.sync() }
         // Session ended/abandoned: AppShell removes this takeover view while the
         // controller is still alive; isActive is false by now, so it ends the
