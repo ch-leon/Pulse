@@ -59,11 +59,11 @@ struct YouView: View {
             if model == nil { model = Self.makeModel(repos: repos) }
             await model?.load()
             // Re-sync the app-wide mirror with what actually loaded (e.g. the
-            // preference was changed on another device) — BAK-239. Only on a
-            // successful load: a failed load keeps default settings, which must
-            // not clobber the value AppShell already seeded.
-            if model?.phase == .loaded, let loaded = model?.settings.units {
-                unitsStore.unit = loaded
+            // preference was changed on another device) — BAK-239. Only once
+            // settings have loaded: the defaults held before that must not
+            // clobber the value AppShell already seeded.
+            if let model, model.settingsLoaded {
+                unitsStore.unit = model.settings.units
             }
         }
     }
@@ -79,6 +79,7 @@ struct YouView: View {
     }
 
     private var settings: UserSettings { model?.settings ?? .default }
+    private var settingsLoaded: Bool { model?.settingsLoaded ?? false }
 
     // MARK: Sections
 
@@ -128,7 +129,8 @@ struct YouView: View {
     }
 
     private var errorBanner: some View {
-        Text("Couldn't refresh your stats. Showing saved settings.")
+        Text(settingsLoaded ? "Couldn't refresh your stats. Showing saved settings."
+                            : "Couldn't load your settings. Reopen this tab to try again.")
             .pulseStyle(.rowSub)
             .foregroundStyle(theme.accent2)
             .accessibilityIdentifier("you.errorBanner")
@@ -204,6 +206,13 @@ struct YouView: View {
             .background(theme.surface, in: RoundedRectangle(cornerRadius: theme.radiusCard))
             .overlay(RoundedRectangle(cornerRadius: theme.radiusCard)
                 .stroke(theme.inkFaint, lineWidth: 1.5))
+            .disabled(!settingsLoaded)
+            if model?.saveError != nil {
+                Text("Couldn't save that change. Check your connection, then change it again.")
+                    .pulseStyle(.rowSub)
+                    .foregroundStyle(theme.accent2)
+                    .accessibilityIdentifier("you.saveError")
+            }
         }
     }
 
