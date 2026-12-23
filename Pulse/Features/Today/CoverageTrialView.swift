@@ -21,6 +21,9 @@ private struct CoverageCard: View {
     @State private var model: CoverageTrialModel
     @State private var details = false
     @State private var preview: CoverageOption?
+    /// Started once the preview has closed: starting can ask about an unfinished
+    /// workout, and SwiftUI drops an alert raised while a sheet is still closing.
+    @State private var accepted: Workout?
     @State private var reason = ""
 
     init(planned: Workout?, workouts: [Workout], onStart: @escaping (Workout) -> Void,
@@ -78,7 +81,11 @@ private struct CoverageCard: View {
         .sheet(isPresented: $details) {
             CoverageSettingsView(model: model, planned: planned, workouts: workouts)
         }
-        .sheet(item: $preview) { option in
+        .sheet(item: $preview, onDismiss: {
+            guard let workout = accepted else { return }
+            accepted = nil
+            onStart(workout)
+        }) { option in
             if let planned {
                 NavigationStack {
                     Form {
@@ -97,8 +104,8 @@ private struct CoverageCard: View {
                                 Task {
                                     if await model.respond(.accepted, action: option.title, reason: reason, workout: planned.id) {
                                         reason = ""
+                                        accepted = option.workout
                                         preview = nil
-                                        onStart(option.workout)
                                     }
                                 }
                             }

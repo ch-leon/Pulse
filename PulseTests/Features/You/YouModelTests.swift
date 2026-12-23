@@ -91,6 +91,17 @@ final class YouModelTests: XCTestCase {
         XCTAssertNil(model.saveError)
     }
 
+    func testAChangeMadeDuringAReloadIsKept() async {
+        let repo = SlowSettings()
+        let model = makeModel(settings: repo)
+        await model.load()
+        let reload = Task { await model.load() }
+        while repo.loads < 2 { await Task.yield() }
+        await model.setAutoProgress(false)
+        await reload.value
+        XCTAssertFalse(model.settings.autoProgressWeight)
+    }
+
     func testFailedSaveSurfacesErrorWithoutReverting() async {
         let repo = InMemorySettingsRepository(shouldFailSave: true)
         let model = makeModel(settings: repo)
@@ -99,4 +110,18 @@ final class YouModelTests: XCTestCase {
         XCTAssertFalse(model.settings.autoProgressWeight) // optimistic value kept
         XCTAssertNotNil(model.saveError)
     }
+}
+
+/// Each load answers with what was saved when it began, a moment later.
+@MainActor
+private final class SlowSettings: SettingsRepository {
+    private(set) var loads = 0
+    private var saved = UserSettings.default
+    func load() async throws -> UserSettings {
+        let value = saved
+        loads += 1
+        try await Task.sleep(for: .milliseconds(50))
+        return value
+    }
+    func save(_ settings: UserSettings) async throws { saved = settings }
 }

@@ -175,24 +175,13 @@ struct AppShell: View {
         .task {
             offerSavedSession()   // local, so the banner never waits for the network
             await container.bootstrap()
+            // First, so a workout resumed straight away uses the right units.
+            await applySettings()
             if let cycle = try? await container.rollingCycles.load() {
                 session.rotationWorkoutIDs = Set(cycle.workoutIDs)
             }
             await container.flushPending()   // BAK-32: drain any buffered session at launch
             await recoverActiveSession()
-            // BAK-63/BAK-44: apply the user's persisted preferences here on appear —
-            // settings load async but the session is built synchronously (per-workout
-            // rest overrides still come from the workout itself).
-            if let settings = try? await container.settings.load() {
-                session.defaultRestSeconds = settings.defaultRestSeconds
-                session.autoProgress = settings.autoProgressWeight
-                // Seed the kg/lb preference (BAK-239) — the store fans it out to
-                // every display surface; the two models below bake weight strings
-                // themselves, so mirror it onto them directly.
-                unitsStore.unit = settings.units
-                session.units = settings.units
-                todayModel.units = settings.units
-            }
         }
         .onChange(of: todayModel.cycle) { _, cycle in
             session.rotationWorkoutIDs = Set(cycle?.workoutIDs ?? [])
@@ -292,17 +281,32 @@ struct AppShell: View {
         }
     }
 
+    /// BAK-63/BAK-44: apply the user's persisted preferences on appear — settings
+    /// load async but the session is built synchronously (per-workout rest
+    /// overrides still come from the workout itself).
+    private func applySettings() async {
+        guard let settings = try? await container.settings.load() else { return }
+        session.defaultRestSeconds = settings.defaultRestSeconds
+        session.autoProgress = settings.autoProgressWeight
+        // Seed the kg/lb preference (BAK-239) — the store fans it out to every
+        // display surface; the two models below bake weight strings themselves, so
+        // mirror it onto them directly.
+        unitsStore.unit = settings.units
+        session.units = settings.units
+        todayModel.units = settings.units
+    }
+
     /// Offer the workout left on this device straight away. A finished one waits
     /// for `recoverActiveSession`, which first checks whether it already synced.
     private func offerSavedSession() {
         guard !session.isActive, let saved = activeSessionStore.load(), saved.phase != .summary,
-              Date().timeIntervalSince(saved.startedAt) <= Self.resumeMaxAge else { return }
+              !saved.isAbandoned() else { return }
         resumable = saved
     }
 
     /// Retry legacy ownership verification on foreground after an offline launch.
     private func recoverActiveSession() async {
-        await activeSessionStore.recoverHeldReceipts(expiresBefore: .now.addingTimeInterval(-Self.resumeMaxAge),
+        await activeSessionStore.recoverHeldReceipts(expiresBefore: .now.addingTimeInterval(-ActiveSessionSnapshot.resumeMaxAge),
             canRestore: { !(session.isActive && session.belongsToCurrentAccount) }) { held in
             let local = container.pendingStore.all() + container.pendingStore.quarantined
             return await held.receiptRecovery(in: container.sessions, buffered: local)
@@ -336,18 +340,13 @@ struct AppShell: View {
             case .resumable: break
             }
         }
-        if saved.finishingSession != nil || Date().timeIntervalSince(saved.startedAt) <= Self.resumeMaxAge {
-            resumable = saved
-        } else {
+        if saved.isAbandoned() {
             activeSessionStore.clear()
             resumable = nil
+        } else {
+            resumable = saved
         }
     }
-
-    /// A recovered session older than this is treated as abandoned and dropped
-    /// rather than offered for resume — a day is well past any real workout while
-    /// still covering an overnight background kill.
-    private static let resumeMaxAge: TimeInterval = 24 * 60 * 60
 
     private var tabs: some View {
         TabView(selection: $selectedTab) {

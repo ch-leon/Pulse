@@ -41,6 +41,16 @@ struct ActiveSessionSnapshot: Codable, Equatable {
     var recordedExercises: [UUID: Exercise]?
     var correctedSetIDs: Set<UUID>?
 
+    /// Past any real workout, while still covering an overnight background kill.
+    static let resumeMaxAge: TimeInterval = 24 * 60 * 60
+
+    /// Old and holding nothing worth keeping, so it can be dropped without asking.
+    /// Logged sets never expire: the lifter resumes or discards them.
+    func isAbandoned(now: Date = .now) -> Bool {
+        finishingSession == nil && loggedSets.isEmpty
+            && now.timeIntervalSince(startedAt) > Self.resumeMaxAge
+    }
+
     private enum CodingKeys: String, CodingKey {
         case version, workout, phase, stepIdx, doneSteps, swaps, loggedSets,
              startedAt, restEndsAt, machineSelections, conventionOverrides, finishingSession, ownerID, sessionID, stepOrder, templateStepCount, recordedMachineNames, recordedExercises, correctedSetIDs

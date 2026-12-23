@@ -38,6 +38,15 @@ final class WorkoutLauncherTests: XCTestCase {
         return store
     }
 
+    func testLoggedSetsNeverExpire() throws {
+        let nextWeek = Date.now.addingTimeInterval(7 * 86_400)
+        let logged = try XCTUnwrap(storeWithUnfinished(sets: 1).saved)
+        XCTAssertFalse(logged.isAbandoned(now: nextWeek))
+        let empty = try XCTUnwrap(storeWithUnfinished(sets: 0).saved)
+        XCTAssertFalse(empty.isAbandoned())
+        XCTAssertTrue(empty.isAbandoned(now: nextWeek))
+    }
+
     func testStartWithNothingSavedStarts() {
         let store = Store(), session = session(store)
         let launcher = WorkoutLauncher(session: session, store: store)

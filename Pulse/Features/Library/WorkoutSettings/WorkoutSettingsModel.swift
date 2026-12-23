@@ -19,6 +19,9 @@ final class WorkoutSettingsModel {
     /// The full hydrated workout (incl. exercises). Every persist overrides ONE field
     /// on this and re-saves it, so a settings change never drops exercises/identity.
     private var workout: Workout?
+    /// Workout writes run one at a time: each save starts from the last one's
+    /// result, and none can land after a delete.
+    private var lastWrite: Task<Void, Never>?
     private let workoutRepo: any WorkoutRepository
     private let scheduleRepo: any ScheduleRepository
     private let folderRepo: any FolderRepository
@@ -56,8 +59,19 @@ final class WorkoutSettingsModel {
         loadState = .loaded
     }
 
+    private func enqueue(_ write: @escaping () async -> Void) async {
+        let previous = lastWrite
+        let next = Task { await previous?.value; await write() }
+        lastWrite = next
+        await next.value
+    }
+
+    private func persist(_ mutate: @escaping (inout Workout) -> Void) async {
+        await enqueue { await self.save(mutate) }
+    }
+
     /// Re-saves the hydrated workout with one field changed. Preserves id/order/exercises.
-    private func persist(_ mutate: (inout Workout) -> Void) async {
+    private func save(_ mutate: (inout Workout) -> Void) async {
         guard var w = workout else { return }
         mutate(&w)
         saveState = .saving
@@ -124,10 +138,12 @@ final class WorkoutSettingsModel {
         }
     }
 
-    func delete() async {
+    func delete() async { await enqueue { await self.remove() } }
+
+    private func remove() async {
         saveState = .saving
-        // Every persist re-saves the hydrated workout, so keeping it would let
-        // the sheet's closing save bring the deleted workout back.
+        // Every save writes the hydrated workout, so keeping it would let the
+        // sheet's closing save bring the deleted workout back.
         let removed = workout
         workout = nil
         do {
