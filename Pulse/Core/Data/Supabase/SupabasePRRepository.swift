@@ -6,7 +6,7 @@ import Supabase
 /// the user's sessions + catalog from Supabase instead of the mock store.
 struct SupabasePRRepository: PRRepository {
     let client: SupabaseClient
-    private var cal: Calendar { SampleData.calendar }
+    private var cal: Calendar { .training }
 
     private func records(newWithin range: StatRange?,
                          sessions: [WorkoutSession],

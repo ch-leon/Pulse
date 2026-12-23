@@ -113,7 +113,7 @@ struct AppShell: View {
         // Today resolves "today" in the device's timezone on the live path; the
         // mock/UI-test path keeps SampleData's UTC calendar so the pinned `now`
         // lands on the same day keys the in-memory repos use (BAK-68).
-        let todayCalendar: Calendar = RepositoryContainer.useMock() ? Self.mockCalendar : .current
+        let todayCalendar: Calendar = RepositoryContainer.useMock() ? Self.mockCalendar : .training
         // Widget mirroring is inert under the UI-test mock path: it would spawn the
         // widget extension (WidgetCenter reload) on every launch, adding
         // nondeterministic cross-process load to the UI suite (BAK-19).
@@ -222,7 +222,7 @@ struct AppShell: View {
                         on: Date(),
                         schedule: container.schedule,
                         workouts: container.workouts,
-                        calendar: .current, rollingCycles: container.rollingCycles,
+                        calendar: .training, rollingCycles: container.rollingCycles,
                         sessions: container.sessions, bufferedSessions: container.pendingStore.all()) {
                         launcher.start(w)
                     }
@@ -366,7 +366,7 @@ struct AppShell: View {
                     on: Date(),
                     schedule: container.schedule,
                     workouts: container.workouts,
-                    calendar: .current, rollingCycles: container.rollingCycles,
+                    calendar: .training, rollingCycles: container.rollingCycles,
                     sessions: container.sessions, bufferedSessions: container.pendingStore.all()) {
                     launcher.start(w)
                 }

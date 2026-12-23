@@ -204,16 +204,6 @@ final class CachedScheduleRepository: ScheduleRepository {
         self.status = status
     }
 
-    /// Same local-day formatting `SupabaseScheduleRepository` keys rows by, so
-    /// a cache key names the same local calendar day the user scheduled.
-    private static let dayFmt: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
-
     /// Codable stand-in for the `upcoming` tuple elements.
     private struct DatedPlan: Codable {
         let date: Date
@@ -221,14 +211,14 @@ final class CachedScheduleRepository: ScheduleRepository {
     }
 
     func plan(for date: Date) async throws -> DayPlan? {
-        let key = "schedule.plan.\(Self.dayFmt.string(from: date))"
+        let key = "schedule.plan.\(Calendar.training.dayKey(for: date))"
         return try await serveRemoteFirst(key, cache: cache, status: status) {
             CachedOptional(value: try await inner.plan(for: date))
         }.value
     }
 
     func plans(on dates: [Date]) async throws -> [Date: DayPlan] {
-        let strings = dates.map { Self.dayFmt.string(from: $0) }
+        let strings = dates.map { Calendar.training.dayKey(for: $0) }
         // Keyed by the exact requested day-set: a hit means this precise
         // request was answered before, so a day absent from the snapshot is
         // genuinely unplanned — never a fabricated empty for unfetched days.
@@ -236,7 +226,7 @@ final class CachedScheduleRepository: ScheduleRepository {
         let byDay = try await serveRemoteFirst(key, cache: cache, status: status) {
             let fresh = try await inner.plans(on: dates)
             var grouped: [String: DayPlan] = [:]
-            for (date, plan) in fresh { grouped[Self.dayFmt.string(from: date)] = plan }
+            for (date, plan) in fresh { grouped[Calendar.training.dayKey(for: date)] = plan }
             return grouped
         }
         // The caller can request a different instant on a previously cached day.
@@ -248,7 +238,7 @@ final class CachedScheduleRepository: ScheduleRepository {
     }
 
     func upcoming(from date: Date, days: Int) async throws -> [(date: Date, plan: DayPlan)] {
-        let key = "schedule.upcoming.\(Self.dayFmt.string(from: date)).\(days)"
+        let key = "schedule.upcoming.\(Calendar.training.dayKey(for: date)).\(days)"
         let cached = try await serveRemoteFirst(key, cache: cache, status: status) {
             try await inner.upcoming(from: date, days: days)
                 .map { DatedPlan(date: $0.date, plan: $0.plan) }
