@@ -30,8 +30,11 @@ protocol HealthService {
     /// Bodyweight samples over the last `days` days (oldest → newest).
     func bodyweightHistory(lastDays days: Int) async throws -> [BodyweightSample]
 
-    /// Save a strength-training workout spanning `start...end` to Health.
-    func saveWorkout(start: Date, end: Date) async throws
+    /// Save a strength-training workout spanning `start...end` to Health. Returns its
+    /// id, or nil when Health didn't give one.
+    func saveWorkout(start: Date, end: Date) async throws -> UUID?
+    /// Remove a workout this app saved.
+    func deleteWorkout(id: UUID) async throws
     /// Save a bodyweight reading (kg) at `date` to Health.
     func saveBodyweight(kg: Double, on date: Date) async throws
 }
@@ -48,6 +51,7 @@ struct NoopHealthService: HealthService {
     func dailySteps(lastDays days: Int) async throws -> [DaySteps] { [] }
     func latestBodyweight() async throws -> BodyweightSample? { nil }
     func bodyweightHistory(lastDays days: Int) async throws -> [BodyweightSample] { [] }
-    func saveWorkout(start: Date, end: Date) async throws {}
+    func saveWorkout(start: Date, end: Date) async throws -> UUID? { nil }
+    func deleteWorkout(id: UUID) async throws {}
     func saveBodyweight(kg: Double, on date: Date) async throws {}
 }

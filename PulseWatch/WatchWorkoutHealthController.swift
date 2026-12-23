@@ -10,7 +10,8 @@ protocol WorkoutHealthSessionControlling: AnyObject {
     /// Fired on the main actor whenever a fresh heart-rate / calorie reading
     /// lands during a running session.
     var onMetrics: ((WorkoutHealthMetrics) -> Void)? { get set }
-    /// Fired when a recording starts, is saved or is lost, with the whole list.
+    /// Fired with the whole list when a workout has been saved to Health, and with what
+    /// is already there when it is set, in case an earlier message was lost.
     var onRecordings: ((WatchRecordings) -> Void)? { get set }
     /// Begin an `HKWorkoutSession` unless one is already starting or running
     /// (idempotent — `WatchSessionModel` calls this on every active snapshot).
@@ -41,12 +42,13 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
     private var phase: Phase = .idle
     private var metrics = WorkoutHealthMetrics()
 
+    private var startedAt: Date?
     private var recordings = WatchRecordings.load() {
         didSet { recordings.store(); onRecordings?(recordings) }
     }
 
     var onMetrics: ((WorkoutHealthMetrics) -> Void)?
-    var onRecordings: ((WatchRecordings) -> Void)?
+    var onRecordings: ((WatchRecordings) -> Void)? { didSet { onRecordings?(recordings) } }
 
     func startIfNeeded() {
         guard phase == .idle, HKHealthStore.isHealthDataAvailable() else { return }
@@ -83,10 +85,7 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
             try await builder.beginCollection(at: startDate)
             self.session = session
             self.builder = builder
-            // Without permission to save, collecting works but nothing reaches Health.
-            if store.authorizationStatus(for: .workoutType()) == .sharingAuthorized {
-                recordings.began(at: startDate)
-            }
+            startedAt = startDate
             if phase == .ending {              // ended while still starting
                 await finish()
             } else {
@@ -117,11 +116,11 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
     private func finish() async {
         session?.end()
         do {
-            try await builder?.endCollection(at: Date())
+            let end = Date()
+            try await builder?.endCollection(at: end)
             _ = try await builder?.finishWorkout()
-            recordings.saved(at: Date())
+            if builder != nil, let startedAt { recordings.saved(from: startedAt, to: end) }
         } catch {
-            recordings.discardUnsaved()
             print("[PulseWatch] HealthKit workout save failed (ignored): \(error)")
         }
         reset()
@@ -130,6 +129,7 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
     private func reset() {
         session = nil
         builder = nil
+        startedAt = nil
         phase = .idle
         metrics = WorkoutHealthMetrics()
     }
@@ -177,7 +177,6 @@ extension WatchHealthKitSessionController: HKWorkoutSessionDelegate {
         Task { @MainActor in
             print("[PulseWatch] HealthKit session failed (ignored): \(error)")
             self.builder?.discardWorkout()
-            self.recordings.discardUnsaved()
             self.reset()
         }
     }

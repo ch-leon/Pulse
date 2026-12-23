@@ -1,41 +1,28 @@
 import Foundation
 
-/// The workouts the watch has recorded in Apple Health. The watch sends this list to
-/// the phone, which uses it to avoid saving a second copy of the same workout (#121).
-/// Each device keeps its own copy, because the phone may save a workout hours later.
+/// The workouts the watch has saved to Apple Health. The watch sends this list to the
+/// phone, which then removes its own copy of the same workout (#121).
 struct WatchRecordings: Codable, Equatable {
     struct Recording: Codable, Equatable {
         let start: Date
-        /// Nil until the watch has saved it.
-        var end: Date?
+        let end: Date
     }
 
     private(set) var recordings: [Recording] = []
 
-    /// Only one recording runs at a time, so an older one still open was lost when the
-    /// watch app stopped.
-    mutating func began(at date: Date) {
-        discardUnsaved()
-        recordings = Array((recordings + [Recording(start: date)]).suffix(20))
+    /// Call only once Health has the workout. A recording that is lost is never listed,
+    /// so the phone keeps its copy.
+    mutating func saved(from start: Date, to end: Date) {
+        recordings = Array((recordings + [Recording(start: start, end: end)]).suffix(20))
     }
 
-    mutating func saved(at date: Date) {
-        guard let last = recordings.indices.last, recordings[last].end == nil else { return }
-        recordings[last].end = date
-    }
-
-    mutating func discardUnsaved() { recordings.removeAll { $0.end == nil } }
-
-    /// Whether the watch recorded at least half of a workout. When it joined later than
-    /// that, its copy would be too short to stand in for the whole workout.
+    /// Whether the watch's copy can stand in for a workout. It can't when the watch
+    /// joined too late to cover half of it, or ran on long after the last set.
     func cover(from start: Date, to end: Date) -> Bool {
-        let recorded = recordings.reduce(0) { total, recording in
-            // One still open belongs to this workout only if it began during it.
-            if recording.end == nil, recording.start < start { return total }
-            let overlap = min(recording.end ?? end, end).timeIntervalSince(max(recording.start, start))
-            return total + max(0, overlap)
-        }
-        return recorded > 0 && recorded >= end.timeIntervalSince(start) / 2
+        let own = recordings.filter { $0.start < end && $0.end > start }
+        guard !own.isEmpty, own.allSatisfy({ $0.end <= end.addingTimeInterval(30 * 60) }) else { return false }
+        let recorded = own.reduce(0) { $0 + min($1.end, end).timeIntervalSince(max($1.start, start)) }
+        return recorded >= end.timeIntervalSince(start) / 2
     }
 
     // MARK: - Keeping and sending the list

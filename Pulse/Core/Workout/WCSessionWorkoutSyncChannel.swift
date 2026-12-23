@@ -25,8 +25,14 @@ final class WCSessionWorkoutSyncChannel: NSObject, WorkoutSyncChannel, WCSession
     /// `@MainActor` bridge and the delegate callback hops to main.
     private var lastSnapshot: WorkoutSyncSnapshot?
     private let defaults: UserDefaults
+    /// Called on the main thread after the watch's list of saved workouts arrives.
+    var onRecordings: (() -> Void)?
 
-    init(session: WCSession = .default) {
+    /// One for the whole app: the watch often saves its workout after the phone's
+    /// workout screen has closed, and `WCSession` has a single delegate.
+    static let shared = WCSessionWorkoutSyncChannel(session: .default)
+
+    private init(session: WCSession) {
         self.transport = session
         self.defaults = .standard
         super.init()
@@ -75,9 +81,11 @@ final class WCSessionWorkoutSyncChannel: NSObject, WorkoutSyncChannel, WCSession
         try? transport.updateApplicationContext(["state": data])
     }
 
-    /// Keep the watch's list of recorded workouts, for when this one is saved.
+    /// Keep the watch's list of saved workouts, then let the app compare its own.
     func receive(context: [String: Any]) {
-        WatchRecordings(context: context)?.store(in: defaults)
+        guard let recordings = WatchRecordings(context: context) else { return }
+        recordings.store(in: defaults)
+        DispatchQueue.main.async { self.onRecordings?() }
     }
 
     // MARK: WCSessionDelegate

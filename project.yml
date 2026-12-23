@@ -156,7 +156,7 @@ targets:
       # Offline command buffer (BAK-238) — the watch channel queues commands
       # while the phone is unreachable and replays them on reconnect.
       - path: Pulse/Core/Workout/WorkoutCommandQueue.swift
-      # What the watch saved to Apple Health, so the phone doesn't save it again (#121).
+      # What the watch saved to Apple Health, so the phone can remove its copy (#121).
       - path: Pulse/Core/Health/WatchRecordings.swift
     settings:
       base:

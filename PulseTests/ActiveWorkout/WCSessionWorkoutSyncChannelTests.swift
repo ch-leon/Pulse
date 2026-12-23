@@ -88,17 +88,22 @@ final class WCSessionWorkoutSyncChannelTests: XCTestCase {
         XCTAssertTrue(transport.contexts.isEmpty)
     }
 
-    // The watch's list of recorded workouts is kept for when this one is saved (#121).
-    func testTheWatchsRecordingsAreKept() throws {
+    // The watch's list of saved workouts is kept, and the app is told about it (#121).
+    func testTheWatchsRecordingsAreKept() async throws {
         let name = "WCSessionWorkoutSyncChannelTests"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let channel = WCSessionWorkoutSyncChannel(transport: MockPhoneSyncTransport(), defaults: defaults)
+        let told = expectation(description: "told once, after the list was kept")
         var recordings = WatchRecordings()
-        recordings.began(at: Date(timeIntervalSince1970: 1_000))
-        channel.receive(context: recordings.context)
+        recordings.saved(from: Date(timeIntervalSince1970: 1_000), to: Date(timeIntervalSince1970: 4_600))
+        channel.onRecordings = {
+            XCTAssertEqual(WatchRecordings.load(from: defaults), recordings)
+            told.fulfill()
+        }
         channel.receive(context: [:])                       // nothing received yet
-        XCTAssertEqual(WatchRecordings.load(from: defaults), recordings)
+        channel.receive(context: recordings.context)
+        await fulfillment(of: [told], timeout: 2)
     }
 
     // Once activated, sends go straight through (and each carries its payload).

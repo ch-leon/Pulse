@@ -1,85 +1,114 @@
 import XCTest
 @testable import Pulse
 
-/// Issue #121: a workout the watch recorded is not saved to Apple Health a second time.
+/// Issue #121: a workout recorded by both the phone and the watch ends up in Apple
+/// Health once, and never zero times.
 @MainActor
 final class WatchRecordingsTests: XCTestCase {
-    /// An hour-long workout, in minutes from its start.
+    private let suite = "WatchRecordingsTests"
+    private var defaults: UserDefaults!
+
+    override func setUp() async throws {
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
+
+    /// Minutes from the start of an hour-long workout.
     private func at(_ minute: Double) -> Date { Date(timeIntervalSince1970: 1_000_000 + minute * 60) }
 
-    private func covered(_ recordings: WatchRecordings) -> Bool { recordings.cover(from: at(0), to: at(60)) }
+    private func list(_ spans: (Double, Double)...) -> WatchRecordings {
+        spans.reduce(into: WatchRecordings()) { $0.saved(from: at($1.0), to: at($1.1)) }
+    }
 
-    func testARecordingStillOpenCountsUntilTheWorkoutEnds() {
+    private var workout: WorkoutSession {
+        WorkoutSession(workoutID: UUID(), startedAt: at(0), endedAt: at(60), sets: [])
+    }
+
+    private func exporter(_ health: MockHealthService,
+                          inner: MockSessionWriter = MockSessionWriter()) -> HealthExportingSessionWriter {
+        HealthExportingSessionWriter(wrapping: inner, health: health, isEnabled: { true }, defaults: defaults)
+    }
+
+    // MARK: - Which recordings can stand in for the workout
+
+    func testWhenTheWatchsCopyIsGoodEnough() {
+        func covered(_ list: WatchRecordings) -> Bool { list.cover(from: at(0), to: at(60)) }
+        XCTAssertFalse(covered(list()), "no watch")
+        XCTAssertTrue(covered(list((1, 61))))
+        XCTAssertTrue(covered(list((25, 61))), "joined before half-way")
+        XCTAssertFalse(covered(list((35, 61))), "joined after half-way")
+        XCTAssertTrue(covered(list((0, 20), (40, 60))), "stopped and started again")
+        XCTAssertFalse(covered(list((-90, -30))), "an earlier workout")
+        XCTAssertTrue(covered(list((1, 85))), "finished a little after the last set")
+        XCTAssertFalse(covered(list((1, 240))), "left running for hours")
+    }
+
+    func testTheListDoesNotGrowForever() {
         var recordings = WatchRecordings()
-        XCTAssertFalse(covered(recordings), "no watch")
-        recordings.began(at: at(2))
-        XCTAssertTrue(covered(recordings))
-        recordings.saved(at: at(61))
-        XCTAssertTrue(covered(recordings))
+        for day in 1...30 { recordings.saved(from: at(Double(day) * 1_440), to: at(Double(day) * 1_440 + 60)) }
+        XCTAssertEqual(recordings.recordings.count, 20)
+        XCTAssertEqual(recordings.recordings.last?.start, at(30 * 1_440), "the newest are kept")
     }
 
-    func testALateStartIsTooShortToStandInForTheWorkout() {
-        var recordings = WatchRecordings()
-        recordings.began(at: at(45))
-        XCTAssertFalse(covered(recordings))
-    }
-
-    func testALostRecordingDoesNotCount() {
-        var recordings = WatchRecordings()
-        recordings.began(at: at(1))
-        recordings.discardUnsaved()
-        XCTAssertFalse(covered(recordings))
-        recordings.began(at: at(1))
-        recordings.began(at: at(50))    // the watch app stopped and was opened again
-        XCTAssertFalse(covered(recordings))
-        XCTAssertEqual(recordings.recordings.map(\.start), [at(50)])
-    }
-
-    func testAnotherWorkoutsRecordingDoesNotCount() {
-        var recordings = WatchRecordings()
-        recordings.began(at: at(-90))
-        XCTAssertFalse(covered(recordings), "never closed, for example a flat battery")
-        recordings.saved(at: at(-30))
-        XCTAssertFalse(covered(recordings))
-    }
-
-    func testAnEarlierWorkoutIsStillKnownWhenItIsSavedLater() {
-        var recordings = WatchRecordings()
-        recordings.began(at: at(1))
-        recordings.saved(at: at(60))
-        recordings.began(at: at(600))
-        XCTAssertTrue(covered(recordings))
-        for day in 1...30 {
-            recordings.began(at: at(Double(day) * 1_440))
-            recordings.saved(at: at(Double(day) * 1_440 + 60))
-        }
-        XCTAssertEqual(recordings.recordings.count, 20, "the list doesn't grow forever")
-    }
-
-    func testThePhoneSkipsItsCopyOnlyWhenTheWatchHasOne() async throws {
-        let session = WorkoutSession(workoutID: UUID(), startedAt: at(0), endedAt: at(60), sets: [])
-        for recorded in [true, false] {
-            let inner = MockSessionWriter(), health = MockHealthService()
-            let writer = HealthExportingSessionWriter(wrapping: inner, health: health, isEnabled: { true },
-                                                      recordedByWatch: { [self] start, end in
-                XCTAssertEqual([start, end], [at(0), at(60)])
-                return recorded
-            })
-            try await writer.save(session)
-            XCTAssertEqual(inner.saved.count, 1, "the workout itself is always saved")
-            XCTAssertEqual(health.savedWorkouts.count, recorded ? 0 : 1)
-        }
-    }
-
-    func testTheListIsKeptOnThePhone() throws {
-        let name = "WatchRecordingsTests"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+    func testTheListSurvivesSendingAndStoring() throws {
         XCTAssertEqual(WatchRecordings.load(from: defaults), WatchRecordings())
-        var recordings = WatchRecordings()
-        recordings.began(at: at(0))
+        let recordings = list((0, 60))
         try XCTUnwrap(WatchRecordings(context: recordings.context)).store(in: defaults)
         XCTAssertEqual(WatchRecordings.load(from: defaults), recordings)
         XCTAssertNil(WatchRecordings(context: ["state": Data()]), "not a list from the watch")
+    }
+
+    // MARK: - What ends up in Health
+
+    func testThePhoneKeepsItsCopyUntilTheWatchHasSaved() async throws {
+        let health = MockHealthService(), inner = MockSessionWriter()
+        let writer = exporter(health, inner: inner)
+        try await writer.save(workout)
+        await writer.removeCopiesTheWatchHas()
+        XCTAssertEqual(health.savedWorkouts.count, 1, "the watch never reported one, for example a flat battery")
+
+        list((1, 61)).store(in: defaults)
+        await writer.removeCopiesTheWatchHas()
+        XCTAssertTrue(health.savedWorkouts.isEmpty, "the watch has it now")
+        XCTAssertEqual(inner.saved.count, 1, "the workout itself is untouched")
+    }
+
+    func testACopyIsRemovedAfterPulseIsReopened() async throws {
+        let health = MockHealthService()
+        try await exporter(health).save(workout)
+        list((1, 61)).store(in: defaults)
+        await exporter(health).removeCopiesTheWatchHas()
+        XCTAssertTrue(health.savedWorkouts.isEmpty)
+    }
+
+    func testNoCopyIsMadeWhenTheWatchSavedFirst() async throws {
+        list((1, 61)).store(in: defaults)
+        let health = MockHealthService()
+        health.deleteError = URLError(.unknown)     // a copy that was made would stay
+        try await exporter(health).save(workout)
+        XCTAssertTrue(health.savedWorkouts.isEmpty)
+    }
+
+    func testOnlyTheWorkoutTheWatchHasIsRemoved() async throws {
+        let health = MockHealthService(), phone = exporter(health)
+        try await phone.save(workout)
+        try await phone.save(WorkoutSession(workoutID: UUID(), startedAt: at(1_440), endedAt: at(1_500), sets: []))
+        list((1, 61)).store(in: defaults)
+        await phone.removeCopiesTheWatchHas()
+        XCTAssertEqual(health.savedWorkouts.map(\.start), [at(1_440)])
+    }
+
+    func testAFailedRemovalIsTriedAgain() async throws {
+        let health = MockHealthService(), writer = exporter(health)
+        try await writer.save(workout)
+        list((1, 61)).store(in: defaults)
+        health.deleteError = URLError(.unknown)
+        await writer.removeCopiesTheWatchHas()
+        XCTAssertEqual(health.savedWorkouts.count, 1)
+        health.deleteError = nil
+        await writer.removeCopiesTheWatchHas()
+        XCTAssertTrue(health.savedWorkouts.isEmpty)
     }
 }
