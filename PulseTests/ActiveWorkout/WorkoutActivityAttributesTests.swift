@@ -34,20 +34,28 @@ final class WorkoutActivityAttributesTests: XCTestCase {
         XCTAssertEqual(Set([same, different]).count, 2)
     }
 
-    func testRestFractionUsesTotalRest() {
-        let now = Date(timeIntervalSince1970: 1_000_045) // 45s elapsed of 90
-        let state = sampleState()
-        XCTAssertEqual(state.restFraction(now: now), 0.5, accuracy: 0.001)
+    func testRestIntervalCoversTheWholeRest() {
+        let end = Date(timeIntervalSince1970: 1_000_090)
+        XCTAssertEqual(sampleState().restInterval(now: end.addingTimeInterval(-45)), end.addingTimeInterval(-90)...end)
     }
 
-    func testRestFractionClampsAtZeroWhenElapsed() {
-        let now = Date(timeIntervalSince1970: 1_000_200) // past end
-        XCTAssertEqual(sampleState().restFraction(now: now), 0, accuracy: 0.001)
-    }
-
-    func testRestFractionIsZeroWhenNoEndDate() {
-        var state = sampleState() // active-phase shape: no rest end
+    func testRestIntervalIsNilOnceOverOrWithoutARest() {
+        var state = sampleState()
+        XCTAssertNil(state.restInterval(now: Date(timeIntervalSince1970: 1_000_090)))
+        state.totalRest = 0
+        XCTAssertNil(state.restInterval(now: Date(timeIntervalSince1970: 1_000_000)))
+        state = sampleState() // active-phase shape: no rest end
         state.restEndsAt = nil
-        XCTAssertEqual(state.restFraction(), 0, accuracy: 0.001)
+        XCTAssertNil(state.restInterval(now: Date(timeIntervalSince1970: 1_000_000)))
+    }
+
+    // Issue #118: an activity the app no longer updates stops claiming to be current.
+    func testItGoesStaleHalfAnHourAfterTheRestOrTheLastChange() {
+        var state = sampleState()
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(state.staleDate(now: now), Date(timeIntervalSince1970: 1_000_090 + 1_800))
+        XCTAssertEqual(state.staleDate(now: now.addingTimeInterval(500)), now.addingTimeInterval(500 + 1_800))
+        state.restEndsAt = nil
+        XCTAssertEqual(state.staleDate(now: now), now.addingTimeInterval(1_800))
     }
 }

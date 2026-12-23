@@ -10,7 +10,10 @@ protocol SkipRestTarget: AnyObject {
 
 /// Fired by the "Skip rest" button on the Live Activity. Routes into the same
 /// advance-without-logging transition as the in-app button.
-struct SkipRestIntent: AppIntent {
+///
+/// It has to be a `LiveActivityIntent`: a plain `AppIntent` runs in the widget's own
+/// process, where there is no workout and `target` is always nil (#118).
+struct SkipRestIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Skip Rest"
     /// Stay in-app context; do not bring the app foreground for this action.
     static var openAppWhenRun: Bool = false

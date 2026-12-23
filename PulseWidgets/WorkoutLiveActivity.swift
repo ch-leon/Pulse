@@ -5,7 +5,7 @@ import WidgetKit
 struct WorkoutLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
-            LockScreenCard(state: context.state)
+            LockScreenCard(state: context.state, isStale: context.isStale)
                 .activityBackgroundTint(Color(hex: context.state.palette.tokens.bg))
         } dynamicIsland: { context in
             let theme = WidgetTheme(palette: context.state.palette)
@@ -21,7 +21,9 @@ struct WorkoutLiveActivity: Widget {
                     UpNextView(state: context.state, theme: theme)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if context.state.phase == .rest {
+                    if context.isStale {
+                        StaleNote(theme: theme)
+                    } else if context.state.phase == .rest {
                         Button(intent: SkipRestIntent()) {
                             Text("SKIP REST").font(.laLabel(11))
                         }
@@ -58,11 +60,15 @@ struct WorkoutLiveActivity: Widget {
 /// Lock-screen / banner presentation: rest or active card.
 struct LockScreenCard: View {
     let state: WorkoutActivityAttributes.ContentState
+    var isStale = false
     private var theme: WidgetTheme { WidgetTheme(palette: state.palette) }
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            if state.phase == .rest {
+            if isStale {
+                StaleNote(theme: theme)
+                Spacer(minLength: 0)
+            } else if state.phase == .rest {
                 RestRingView(state: state, theme: theme)
                 UpNextView(state: state, theme: theme)
                 Spacer(minLength: 0)
@@ -96,6 +102,14 @@ struct LockScreenCard: View {
                     .foregroundStyle(theme.accent)
             }
         }
+    }
+}
+
+/// Shown when the app has stopped updating the activity.
+struct StaleNote: View {
+    let theme: WidgetTheme
+    var body: some View {
+        Text("Open Pulse to carry on.").font(.laName(14)).foregroundStyle(theme.ink)
     }
 }
 

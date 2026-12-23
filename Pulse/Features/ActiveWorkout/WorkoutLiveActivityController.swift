@@ -96,15 +96,23 @@ final class ActivityKitHandle: LiveActivityHandle {
     private lazy var pusher = CoalescingStatePusher<WorkoutActivityAttributes.ContentState> {
         [weak self] state in
         guard let activity = self?.activity else { return }
-        await activity.update(ActivityContent(state: state, staleDate: nil))
+        await activity.update(ActivityContent(state: state, staleDate: state.staleDate()))
     }
 
     func start(_ state: WorkoutActivityAttributes.ContentState, name: String) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        Self.endLeftovers()
         let attributes = WorkoutActivityAttributes(workoutName: name)
         activity = try? Activity.request(
             attributes: attributes,
-            content: ActivityContent(state: state, staleDate: nil))
+            content: ActivityContent(state: state, staleDate: state.staleDate()))
+    }
+
+    /// Ends activities started before iOS closed the app. This process never held them,
+    /// so nothing else would. Resuming the workout starts a new one.
+    static func endLeftovers() {
+        let leftovers = Activity<WorkoutActivityAttributes>.activities
+        Task { for activity in leftovers { await activity.end(nil, dismissalPolicy: .immediate) } }
     }
 
     func update(_ state: WorkoutActivityAttributes.ContentState) {

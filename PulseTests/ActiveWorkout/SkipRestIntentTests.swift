@@ -20,6 +20,11 @@ final class SkipRestIntentTests: XCTestCase {
         XCTAssertEqual(spy.afterRestCallCount, 1)
     }
 
+    /// Issue #118: any other kind of intent runs in the widget's process, without a workout.
+    func testItRunsInTheAppsProcess() {
+        XCTAssertTrue((SkipRestIntent() as Any) is any LiveActivityIntent)
+    }
+
     @MainActor
     func testPerformIsNoOpWhenNoTarget() async throws {
         SkipRestIntent.target = nil

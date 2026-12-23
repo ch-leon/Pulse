@@ -43,18 +43,21 @@ struct CountdownText: View {
     }
 }
 
-/// mm:ss rest countdown numeral + accent2 ring over an inkFaint track.
+/// mm:ss rest countdown numeral inside a ring. The system moves both, so they keep
+/// going while the app is suspended.
 struct RestRingView: View {
     let state: WorkoutActivityAttributes.ContentState
     let theme: WidgetTheme
 
     var body: some View {
         ZStack {
-            Circle().stroke(theme.inkFaint, lineWidth: 6)
-            Circle()
-                .trim(from: 0, to: state.restFraction())
-                .stroke(theme.accent2, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                .rotationEffect(.degrees(-90))
+            if let interval = state.restInterval() {
+                ProgressView(timerInterval: interval, countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
+                    .progressViewStyle(.circular)
+                    .tint(theme.accent2)
+            } else {
+                Circle().stroke(theme.inkFaint, lineWidth: 6)
+            }
             if let end = state.restEndsAt {
                 CountdownText(end: end, font: .laNumeral(26))
                     .foregroundStyle(theme.ink)
