@@ -221,6 +221,17 @@ final class ActiveWorkoutFlowTests: XCTestCase {
         XCTAssertNotEqual(app.staticTexts["active.exerciseName"].label, before)   // landed on a different exercise
     }
 
+    // Issue #101: with no answer from the network, Log still opens and works.
+    func testLogWorksWhenHistoryNeverLoads() {
+        let app = launch(extraArguments: ["-uiTestStalledHistory"])
+        startAndBegin(app)
+        let log = app.buttons["active.log"]
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: log)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed)
+        log.tap()
+        XCTAssertTrue(app.buttons["rest.skip"].waitForExistence(timeout: 5))
+    }
+
     // BAK-312 — a long history scrolls inside the History sheet instead of
     // overflowing it and getting clipped at both ends. The header assertions are the
     // regression guard proper: with the rows in a bare VStack, 30 of them overflowed

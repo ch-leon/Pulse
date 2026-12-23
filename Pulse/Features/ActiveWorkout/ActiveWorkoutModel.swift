@@ -123,12 +123,25 @@ final class ActiveWorkoutModel {
     private(set) var targetHistory: HistoricSetGroup?
     private(set) var historyUnavailable = false
     private(set) var targetLoaded = false
+    /// Last session per setup, fetched once per workout: earlier sessions don't
+    /// change while training, so later sets never wait for the network. A stored
+    /// nil means the setup has no history.
+    private var targetGroups: [WorkoutSetup: HistoricSetGroup?] = [:]
+    private var targetFetches: [WorkoutSetup: Task<HistoricSetGroup?, Error>] = [:]
+    private var machineFetches: [Exercise.ID: Task<[Machine], Error>] = [:]
+    /// How long a set with no weight to show waits for its history before it can be
+    /// logged anyway. A later result still updates numbers the lifter hasn't edited.
+    var targetWait: Duration = .seconds(2)
+    private var targetDeadline: Task<Void, Never>?
     private var historyRevision = 0
     private(set) var targetRevision = 0
     private(set) var watchTargetID = UUID()
     var canConfirmWatchTarget: Bool {
         targetLoaded && !historyUnavailable && (selectedMachineID(forExercise: currentStep.exIdx) == nil || targetHistory != nil || seedWeight > 0)
     }
+    /// Whether the set can be logged as shown. History still loading only holds it
+    /// back while there is no weight to show, so a quick tap can't record 0 kg.
+    var canLogTarget: Bool { targetLoaded || seedWeight > 0 }
     private var sessionGeneration = UUID()
     private(set) var conventionOverrides: [Int: LoadConvention] = [:]
     var machineError: String?
@@ -200,6 +213,7 @@ final class ActiveWorkoutModel {
         targetHistory = nil
         targetLoaded = false
         historyUnavailable = false
+        forgetTargets()
         sessionID = UUID()
         workout = w
         steps = builtSteps
@@ -248,6 +262,7 @@ final class ActiveWorkoutModel {
         machinesByExercise = [:]
         machineError = nil
         conventionOverrides = snapshot.conventionOverrides ?? [:]
+        forgetTargets()
         sessionID = snapshot.sessionID ?? UUID()
         workout = snapshot.workout
         steps = builtSteps
@@ -319,6 +334,7 @@ final class ActiveWorkoutModel {
         // so it can't resurface as a resume prompt on the next launch (BAK-265).
         if belongsToCurrentAccount { store.clear() }
         suggestionTask?.cancel()
+        targetDeadline?.cancel()
         // Safety net: abandoning mid-rest (back button, save success during
         // rest) must still hand the audio session back so other apps' audio
         // isn't left ducked (BAK-230). Idle-guarded in the service, so a cue
@@ -680,8 +696,12 @@ final class ActiveWorkoutModel {
     private func ensureMachines(forExercise exerciseID: Exercise.ID) async {
         guard let machineRepo, machinesByExercise[exerciseID] == nil else { return }
         let generation = sessionGeneration
+        let fetch = machineFetches[exerciseID] ?? Task { try await machineRepo.machines(forExercise: exerciseID) }
+        machineFetches[exerciseID] = fetch
         do {
-            let machines = try await machineRepo.machines(forExercise: exerciseID)
+            let result = await fetch.result
+            if generation == sessionGeneration { machineFetches[exerciseID] = nil }
+            let machines = try result.get()
             guard generation == sessionGeneration, machinesByExercise[exerciseID] == nil else { return }
             machinesByExercise[exerciseID] = machines
         } catch {
@@ -869,6 +889,8 @@ final class ActiveWorkoutModel {
                                                  exerciseID: set.exerciseID, machine: machine)
             guard generation == sessionGeneration else { return false }
             historyRevision += 1
+            targetGroups = targetGroups.filter { $0.key.exerciseID != set.exerciseID }
+            targetFetches = targetFetches.filter { $0.key.exerciseID != set.exerciseID }
             lastWorkingWeights = lastWorkingWeights.filter { $0.key.exerciseID != set.exerciseID }
             reloadSuggestion()
             return true
@@ -1016,31 +1038,101 @@ final class ActiveWorkoutModel {
             targetLoaded = true
             return
         }
-        seedDefaultMachine(forSlot: step.exIdx)
+        if applyKnownTarget(forStepIndex: i) { return }
         let key = setup(for: step.exIdx)
-        if let latest = performedSets.last(where: { key.matches($0) && $0.type == .working }),
-           correctedSetIDs.contains(latest.id), let next = suggestion(forStep: step, history: [latest]) {
-            targetLoaded = true
-            targetHistory = HistoricSetGroup(id: sessionID, date: startedAt, sets: [latest])
-            currentSuggestion = ProgressionSuggestion(weight: next.weight, reps: next.reps,
-                                                      rationale: "Based on your corrected set")
-            return
-        }
         do {
-            let group = try await historyRepo.latestWorkingGroup(for: key)
+            let group = try await lastGroup(for: key)
             guard generation == sessionGeneration, targetRevision == revision, i == stepIdx,
                   !Task.isCancelled, setup(for: step.exIdx) == key else { return }
-            targetLoaded = true
-            targetHistory = group
-            historyUnavailable = false
-            let last = group?.sets ?? []
-            lastWorkingWeights[key] = Self.topWorkingWeight(in: last)
-            currentSuggestion = suggestion(forStep: step, history: last)
+            apply(group, for: key, step: step)
         } catch {
             guard generation == sessionGeneration, targetRevision == revision, !Task.isCancelled else { return }
             historyUnavailable = true
             targetLoaded = true
         }
+    }
+
+    /// Set the step's target from what is already known. False when its machines
+    /// or history still have to be fetched.
+    private func applyKnownTarget(forStepIndex i: Int) -> Bool {
+        guard steps.indices.contains(i) else { return false }
+        let step = steps[i]
+        seedDefaultMachine(forSlot: step.exIdx)
+        let key = setup(for: step.exIdx)
+        if let latest = performedSets.last(where: { key.matches($0) && $0.type == .working }),
+           correctedSetIDs.contains(latest.id), let next = suggestion(forStep: step, history: [latest]) {
+            targetLoaded = true
+            historyUnavailable = false
+            targetHistory = HistoricSetGroup(id: sessionID, date: startedAt, sets: [latest])
+            currentSuggestion = ProgressionSuggestion(weight: next.weight, reps: next.reps,
+                                                      rationale: "Based on your corrected set")
+            return true
+        }
+        guard let group = targetGroups[key] else { return false }
+        apply(group, for: key, step: step)
+        return true
+    }
+
+    private func apply(_ group: HistoricSetGroup?, for key: WorkoutSetup, step: WorkoutStep) {
+        targetLoaded = true
+        targetHistory = group
+        historyUnavailable = false
+        let last = group?.sets ?? []
+        lastWorkingWeights[key] = Self.topWorkingWeight(in: last)
+        currentSuggestion = suggestion(forStep: step, history: last)
+    }
+
+    /// The setup's last session, fetched at most once per workout. A set and the
+    /// prefetch asking at the same time share one request; failures are not kept.
+    private func lastGroup(for key: WorkoutSetup) async throws -> HistoricSetGroup? {
+        if let known = targetGroups[key] { return known }
+        let generation = sessionGeneration
+        let revision = historyRevision
+        let fetch = targetFetches[key] ?? Task { try await historyRepo.latestWorkingGroup(for: key) }
+        targetFetches[key] = fetch
+        let result = await fetch.result
+        if generation == sessionGeneration, revision == historyRevision {
+            targetFetches[key] = nil
+            if case .success(let group) = result { targetGroups.updateValue(group, forKey: key) }
+        }
+        return try result.get()
+    }
+
+    private func forgetTargets() {
+        targetGroups = [:]
+        targetFetches = [:]
+        machineFetches = [:]
+        targetDeadline?.cancel()
+    }
+
+    /// Load every exercise's machines and last session ahead of time, in workout
+    /// order, so each set is ready when it appears. Run again at each phase change,
+    /// which retries anything that failed and skips what is already loaded.
+    func prefetchTargets() async {
+        let generation = sessionGeneration
+        for slot in workout.exercises.indices {
+            guard generation == sessionGeneration, !Task.isCancelled else { return }
+            await prefetchTarget(forExercise: slot)
+        }
+    }
+
+    private func prefetchTarget(forExercise exIdx: Int) async {
+        let generation = sessionGeneration
+        let exerciseID = displayedExercise(forExercise: exIdx).id
+        if needsMachines(forExercise: exIdx) {
+            await ensureMachines(forExercise: exerciseID)
+            guard generation == sessionGeneration, displayedExercise(forExercise: exIdx).id == exerciseID,
+                  !needsMachines(forExercise: exIdx) else { return }
+        }
+        seedDefaultMachine(forSlot: exIdx)
+        _ = try? await lastGroup(for: setup(for: exIdx))
+    }
+
+    /// Machines decide which history applies, so a slot can't be resolved until
+    /// its machines have loaded.
+    private func needsMachines(forExercise exIdx: Int) -> Bool {
+        machineRepo != nil && allowsMachineTagging(forExercise: exIdx)
+            && machinesByExercise[displayedExercise(forExercise: exIdx).id] == nil
     }
 
     /// The step (or its displayed exercise) changed: the old suggestion must
@@ -1056,18 +1148,31 @@ final class ActiveWorkoutModel {
         historyUnavailable = false
         currentSuggestion = nil
         suggestionTask?.cancel()
+        suggestionTask = nil
+        targetDeadline?.cancel()
+        if !needsMachines(forExercise: currentStep.exIdx), applyKnownTarget(forStepIndex: stepIdx) { return }
+        fetchTarget()
+    }
+
+    private func fetchTarget() {
         let target = stepIdx   // capture now; loadSuggestion re-checks on landing
         suggestionTask = Task { await self.loadSuggestion(forStepIndex: target) }
+        let generation = sessionGeneration, revision = targetRevision, wait = targetWait
+        targetDeadline?.cancel()
+        targetDeadline = Task {
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, generation == sessionGeneration, revision == targetRevision,
+                  !targetLoaded else { return }
+            historyUnavailable = true
+            targetLoaded = true
+        }
     }
 
     /// Await the current step's suggestion (starting a load if none is in
     /// flight). Lets `ActiveSetView` seed its steppers after the async load
     /// completes without owning the suggestion lifecycle (BAK-229).
     func awaitSuggestion() async {
-        if suggestionTask == nil {
-            let index = stepIdx
-            suggestionTask = Task { await self.loadSuggestion(forStepIndex: index) }
-        }
+        if suggestionTask == nil, !targetLoaded { fetchTarget() }
         await suggestionTask?.value
     }
 

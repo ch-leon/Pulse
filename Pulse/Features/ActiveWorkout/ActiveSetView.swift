@@ -20,7 +20,7 @@ struct ActiveSetView: View {
     @State private var cuesExpanded = false
     private var canLogEntry: Bool {
         entryRevision == model.targetRevision
-            && (model.targetLoaded || editedWeight || NumberEntry.value(weightDraft) != nil)
+            && (model.canLogTarget || editedWeight || NumberEntry.value(weightDraft) != nil)
     }
 
     private var step: WorkoutStep { model.currentStep }

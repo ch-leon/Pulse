@@ -247,6 +247,14 @@ struct EmptyHistoryRepository: HistoryRepository {
     func recentSetGroups(exerciseID: Exercise.ID) async throws -> [HistoricSetGroup] { [] }
 }
 
+/// History that never arrives, as on a connection that hangs.
+struct StalledHistoryRepository: HistoryRepository {
+    func recentSetGroups(exerciseID: Exercise.ID) async throws -> [HistoricSetGroup] {
+        try await Task.sleep(for: .seconds(3_600))
+        return []
+    }
+}
+
 final class MockSessionWriter: SessionWriter {
     var workoutHistory: MockHistoryRepository?
     var onSave: ((WorkoutSession) -> Void)?

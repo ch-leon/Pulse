@@ -42,10 +42,13 @@ struct AppShell: View {
             : CatalogSwapAlternatives(exercises: container.exercises)
         // `-uiTestLongHistory` swaps in many sessions' worth of sets so the History
         // sheet's scrolling is exercisable from a UI test (BAK-312) — the three-set
-        // default can't overflow the sheet.
+        // default can't overflow the sheet. `-uiTestStalledHistory` never answers,
+        // like a gym with no signal.
         let history: HistoryRepository
         if useMock {
-            history = CommandLine.arguments.contains("-uiTestLongHistory")
+            history = CommandLine.arguments.contains("-uiTestStalledHistory")
+                ? StalledHistoryRepository()
+                : CommandLine.arguments.contains("-uiTestLongHistory")
                 ? LongHistoryRepository()
                 : container.mockWorkoutHistory ?? MockHistoryRepository(tagged: true)
         } else {
