@@ -14,7 +14,8 @@ struct ActiveSetView: View {
     /// rather than in the field so Log can use a value the lifter typed without
     /// pressing Done first.
     @State private var weightDraft: String?
-    /// The unit the draft is being typed in. Settings can arrive while it is open.
+    /// The unit the draft is being typed in, kept from the first digit because settings
+    /// can arrive while it is open.
     @State private var draftUnits: Units?
     @State private var repsDraft: String?
     @State private var confirmLeave = false
@@ -315,12 +316,13 @@ struct ActiveSetView: View {
         // manual entry is typed in the display unit and converted to kg at the
         // input boundary, so `weight` (and the logged set) stays canonical kg.
         HStack(spacing: 8) {
-            StepperField(label: "WEIGHT", value: WeightFormat.weight(weight, unit: draftUnits ?? units),
+            StepperField(label: draftUnits.map { "WEIGHT · \($0.suffix.uppercased())" } ?? "WEIGHT",
+                         value: WeightFormat.weight(weight, unit: units),
                          allowsDecimal: true, idBase: "active.stepper.weight",
                          onDec: { adjustWeight(increasing: false) },
                          onInc: { adjustWeight(increasing: true) },
                          draft: $weightDraft, onCommit: commitWeight)
-                .onChange(of: weightDraft == nil) { _, closed in draftUnits = closed ? nil : units }
+                .onChange(of: (weightDraft ?? "").isEmpty) { _, empty in draftUnits = empty ? nil : units }
             StepperField(label: "REPS", value: "\(reps)", accent: true,
                          allowsDecimal: false, idBase: "active.stepper.reps",
                          onDec: { editedReps = true; reps = max(0, reps - 1) }, onInc: { editedReps = true; reps += 1 },

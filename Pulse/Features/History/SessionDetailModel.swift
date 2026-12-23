@@ -34,8 +34,11 @@ final class SessionDetailModel {
     }
 
     /// Display unit for weight/volume strings (BAK-239) — set by the view from
-    /// the app-wide preference before `load()`; all math stays canonical kg.
-    var units: Units = .kg
+    /// the app-wide preference before `load()`; all math stays canonical kg. A change
+    /// rewrites the text of the session already on screen.
+    var units: Units = .kg {
+        didSet { if units != oldValue, phase == .loaded, let receipt { present(receipt) } }
+    }
 
     private(set) var phase: Phase = .loading
     private(set) var session: Detail?
