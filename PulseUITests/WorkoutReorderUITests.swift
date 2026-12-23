@@ -69,7 +69,14 @@ final class WorkoutReorderUITests: XCTestCase {
         XCTAssertTrue(up.waitForExistence(timeout: 5), "the bottom row has no move-up button")
         for _ in 0..<4 {
             if !up.isHittable { app.swipeUp() }
+            let before = lastRow.frame.minY - firstRow.frame.minY
             up.tap()
+            // Let the row land before the next tap: the button slides with it, so a
+            // quick tap can miss where it was.
+            let deadline = Date.now.addingTimeInterval(5)
+            while lastRow.frame.minY - firstRow.frame.minY > before - 20, Date.now < deadline {
+                Thread.sleep(forTimeInterval: 0.1)
+            }
         }
 
         XCTAssertLessThan(lastRow.frame.minY, firstRow.frame.minY,
