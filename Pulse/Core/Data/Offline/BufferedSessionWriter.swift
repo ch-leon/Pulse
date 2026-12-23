@@ -18,6 +18,29 @@ enum SaveClassification {
         }
     }
 
+    /// True when the server refused the session itself, so sending it again can't help.
+    /// Server trouble, a rate limit or a login problem can pass, so those are false (#144).
+    static func isRefusal(_ error: Error) -> Bool {
+        switch error {
+        case is URLError, is AuthError, is CancellationError:
+            return false
+        case let error as HTTPError:
+            let status = error.response.statusCode
+            return (400..<500).contains(status) && ![401, 408, 429].contains(status)
+        case let error as PostgrestError:
+            // Without a code, the answer came from in front of the database.
+            guard let code = error.code else { return false }
+            return !passingCodes.contains { code.hasPrefix($0) }
+        default:
+            return true
+        }
+    }
+
+    /// Starts of the error codes for: database unreachable, login not accepted, lost
+    /// connection, out of resources, shutting down or timed out, system fault, conflicting
+    /// writes, read-only, and locked.
+    private static let passingCodes = ["PGRST0", "PGRST3", "08", "53", "57", "58", "40", "25006", "55P03"]
+
     /// A user-facing message for a hard (non-offline) save failure, naming the actual
     /// cause instead of always blaming the connection. The full error is logged
     /// separately for diagnosis (BAK-65).
@@ -113,7 +136,7 @@ final class BufferedSessionWriter: SessionWriter {
                 if automatic, store.scope == scope,
                    store.all(in: scope).first(where: { $0.id == session.id }) == session,
                    !(error is PendingSessionAccountError),
-                   !SaveClassification.isOffline(error) {
+                   SaveClassification.isRefusal(error) {
                     store.quarantine(id: session.id, in: scope)
                     flushError = (scope, SaveClassification.failureMessage(for: error))
                 }
@@ -138,8 +161,9 @@ final class BufferedSessionWriter: SessionWriter {
     }
 
     /// Drains the buffer best-effort and serially. An offline failure stops the
-    /// pass (nothing behind it can succeed until reconnect) and stays quiet. A
-    /// hard error (duplicate row, FK, auth) won't fix itself on plain retry, so
+    /// pass (nothing behind it can succeed until reconnect) and stays quiet. After
+    /// server trouble the entry waits for the next pass and the rest are still tried.
+    /// A session the server refuses won't get through on plain retry, so
     /// the entry is quarantined — persisted separately, surfaced via
     /// `lastFlushError` (BAK-65/BAK-67 channel) — and the pass CONTINUES, so one
     /// poisoned session can never block every session queued behind it (BAK-214).

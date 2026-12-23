@@ -226,7 +226,7 @@ extension SessionQueueAndCorrectionTests {
     }
 }
 
-private struct ReplayAuthStorage: AuthLocalStorage {
+struct ReplayAuthStorage: AuthLocalStorage {
     let data: Data
 
     init() throws {
