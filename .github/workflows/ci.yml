@@ -35,11 +35,39 @@ jobs:
       - name: RLS smoke test
         run: scripts/ci-rls-smoke.sh
 
-  build-test:
+  changes:
+    # A pull request that only changes documentation doesn't need a simulator.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.app.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2   # the merge commit and the base branch it merges into
+      - name: Check whether the app changed
+        id: app
+        run: |
+          app=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            app=$(scripts/needs-app-tests.sh <<<"$files")
+          fi
+          echo "app=$app" | tee -a "$GITHUB_OUTPUT"
+
+  app-tests:
+    # The UI tests take about 36 minutes one after another, so three machines share
+    # them. Each builds the app itself, so no group waits on another.
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3]
     runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Show toolchain
@@ -64,6 +92,7 @@ jobs:
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" \
             clean build-for-testing
       - name: Unit tests (strict — no retry)
+        if: matrix.group == 3
         # BAK-227: a genuine 1-in-3 concurrency race in a unit test must fail
         # the job, not pass on retry. The per-test time allowance stays so one
         # pathologically slow test fails cleanly instead of hanging the job.
@@ -87,4 +116,22 @@ jobs:
             -retry-tests-on-failure -test-iterations 3 \
             -test-timeouts-enabled YES \
             -maximum-test-execution-time-allowance 300 \
-            test-without-building -only-testing:PulseUITests
+            test-without-building $(scripts/ui-test-group.sh ${{ matrix.group }})
+
+  build-test:
+    # One result for the whole app. It passes when every group passed, or when there
+    # was nothing in the app to test.
+    needs: [changes, app-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          APP: ${{ needs.changes.outputs.app }}
+          TESTS: ${{ needs.app-tests.result }}
+        run: |
+          echo "changes: $CHANGES, app changed: $APP, app tests: $TESTS"
+          if [ "$CHANGES" = success ] && [ "$APP" = false ] && [ "$TESTS" = skipped ]; then exit 0; fi
+          [ "$CHANGES" = success ] && [ "$TESTS" = success ]
