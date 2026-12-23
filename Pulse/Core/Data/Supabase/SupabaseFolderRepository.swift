@@ -97,6 +97,7 @@ struct SupabaseFolderRepository: FolderRepository {
         async let programRows: [ProgramPlace] = allRows("programs", "id,folder_id")
         async let workoutRows: [WorkoutPlace] = allRows("workouts", "program_id,folder_id")
         let (folders, programs, workouts) = try await (folderRows, programRows, workoutRows)
+        guard folders.contains(where: { $0.id == id }) else { throw RepositoryError.notFound }
         return FolderDeletionCount(
             deleting: id,
             folders: folders.map { ($0.id, $0.parentFolderId) },
@@ -109,11 +110,13 @@ struct SupabaseFolderRepository: FolderRepository {
     }
 
     /// Every row of a table, read in pages. The API caps a single response, and rows
-    /// missing from a count would understate what a delete removes.
+    /// missing from a count would understate what a delete removes. Each page needs a
+    /// session: without one the client asks anonymously and gets no rows and no error.
     private func allRows<Row: Decodable & Sendable>(_ table: String, _ columns: String) async throws -> [Row] {
         let pageSize = 250
         var rows: [Row] = []
         while true {
+            _ = try await client.auth.session
             let page: [Row] = try await client.from(table).select(columns).order("id")
                 .range(from: rows.count, to: rows.count + pageSize - 1).execute().value
             rows += page
