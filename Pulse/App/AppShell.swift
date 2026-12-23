@@ -9,6 +9,8 @@ struct AppShell: View {
     /// The active-workout session engine. When `isActive`, the app takes over
     /// full-screen (tab bar hidden) and runs the flow.
     @State private var session: ActiveWorkoutModel
+    /// Every start goes through this, so none can replace logged sets.
+    @State private var launcher: WorkoutLauncher
     /// Today is the default/first tab. Its Start → callback launches the active
     /// flow. Launch arguments select a mock variant for UI tests.
     @State private var todayModel: TodayModel
@@ -83,6 +85,8 @@ struct AppShell: View {
             machineRepo: container.machines)
         session.positionRepository = container.positions
         _session = State(initialValue: session)
+        let launcher = WorkoutLauncher(session: session, store: sessionStore)
+        _launcher = State(initialValue: launcher)
 
         let writer = WidgetSnapshotWriter()
         self.widgetWriter = writer
@@ -122,11 +126,11 @@ struct AppShell: View {
             calendar: todayCalendar,
             rollingCycles: container.rollingCycles,
             bufferedSessions: { container.pendingStore.all() },
-            onStartVariant: { session.startWorkout($0) },
+            onStartVariant: { launcher.start($0) },
             // Start → fetches the scheduled workout by id and launches the active flow.
             onStartWorkout: { id in Task { @MainActor in
                 if let w = try? await container.workouts.fetchWorkout(id: id) {
-                    session.startWorkout(w)
+                    launcher.start(w)
                 }
             } },
             onOpenSession: { _ in /* handled by TodayView path push */ },
@@ -166,6 +170,7 @@ struct AppShell: View {
                         ? InMemoryMachinePhotoStore() as any MachinePhotoStoring
                         : FileMachinePhotoStore())
         .task {
+            offerSavedSession()   // local, so the banner never waits for the network
             await container.bootstrap()
             if let cycle = try? await container.rollingCycles.load() {
                 session.rotationWorkoutIDs = Set(cycle.workoutIDs)
@@ -227,7 +232,7 @@ struct AppShell: View {
                         workouts: container.workouts,
                         calendar: .current, rollingCycles: container.rollingCycles,
                         sessions: container.sessions, bufferedSessions: container.pendingStore.all()) {
-                        session.startWorkout(w)
+                        launcher.start(w)
                     }
                 }
             case .today:
@@ -235,6 +240,17 @@ struct AppShell: View {
             case nil:
                 break
             }
+        }
+        .alert("You have an unfinished workout",
+               isPresented: Binding(get: { launcher.pendingStart != nil },
+                                    set: { if !$0 { launcher.cancel() } }),
+               presenting: launcher.pendingStart) { pending in
+            Button("Resume \(pending.unfinished.workout.name)") { launcher.resumeUnfinished(pending) }
+            Button("Discard and start new", role: .destructive) { launcher.discardUnfinished(pending) }
+            Button("Cancel", role: .cancel) {}
+        } message: { pending in
+            Text("\(pending.unfinished.workout.name): "
+                 + LoggedSetCount.label(pending.unfinished.loggedSets.count) + ".")
         }
     }
 
@@ -271,6 +287,14 @@ struct AppShell: View {
                 }
                 .animation(.easeOut(duration: 0.28), value: resumable)
         }
+    }
+
+    /// Offer the workout left on this device straight away. A finished one waits
+    /// for `recoverActiveSession`, which first checks whether it already synced.
+    private func offerSavedSession() {
+        guard !session.isActive, let saved = activeSessionStore.load(), saved.phase != .summary,
+              Date().timeIntervalSince(saved.startedAt) <= Self.resumeMaxAge else { return }
+        resumable = saved
     }
 
     /// Retry legacy ownership verification on foreground after an offline launch.
@@ -328,10 +352,11 @@ struct AppShell: View {
                       pendingStore: container.pendingStore,
                       // The banner's manual retry also re-attempts quarantined
                       // (hard-failed) sessions (BAK-214).
-                      onFlushPending: { await container.retryPendingSync() })
+                      onFlushPending: { await container.retryPendingSync() },
+                      onRepeatWorkout: { launcher.start($0) })
                 .tabItem { Label("Today", systemImage: "bolt.fill") }
                 .tag(Tab.today)
-            LibraryView(onStartWorkout: { session.startWorkout($0) })
+            LibraryView(onStartWorkout: { launcher.start($0) })
                 .tabItem { Label("Library", systemImage: "square.stack.fill") }
                 .tag(Tab.library)
             PlanView(onStartWorkout: { Task { @MainActor in
@@ -341,12 +366,12 @@ struct AppShell: View {
                     workouts: container.workouts,
                     calendar: .current, rollingCycles: container.rollingCycles,
                     sessions: container.sessions, bufferedSessions: container.pendingStore.all()) {
-                    session.startWorkout(w)
+                    launcher.start(w)
                 }
             } })
                 .tabItem { Label("Plan", systemImage: "calendar") }
                 .tag(Tab.plan)
-            YouView()
+            YouView(onRepeatWorkout: { launcher.start($0) })
                 .tabItem { Label("You", systemImage: "person.fill") }
                 .tag(Tab.you)
         }

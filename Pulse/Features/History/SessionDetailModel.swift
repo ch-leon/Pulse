@@ -4,8 +4,7 @@ import Observation
 /// Session Detail model. Loads one logged session and projects it into
 /// a receipt: date eyebrow, name, program sub-line, volume + PR stat boxes, and a
 /// numbered per-exercise LOG (supersets combined, bodyweight → "BW", failure →
-/// "To failure · N"). Footer `duplicate()` / `repeatWorkout()` are hooks only —
-/// real behaviour is BAK-14 / builders (out of scope).
+/// "To failure · N"). `repeatWorkout()` starts the session's workout again.
 @MainActor
 @Observable
 final class SessionDetailModel {
@@ -59,8 +58,7 @@ final class SessionDetailModel {
     private let programRepo: any ProgramRepository
     private let exerciseRepo: any ExerciseRepository
     private let calendar: Calendar
-    private let onDuplicate: (WorkoutSession.ID) -> Void
-    private let onRepeat: (WorkoutSession.ID) -> Void
+    private let onRepeat: (Workout) -> Void
 
     init(sessionID: WorkoutSession.ID,
          sessionRepo: any SessionRepository,
@@ -69,8 +67,7 @@ final class SessionDetailModel {
          exerciseRepo: any ExerciseRepository,
          machineRepo: (any MachineRepository)? = nil,
          calendar: Calendar = .current,
-         onDuplicate: @escaping (WorkoutSession.ID) -> Void = { _ in },
-         onRepeat: @escaping (WorkoutSession.ID) -> Void = { _ in }) {
+         onRepeat: @escaping (Workout) -> Void = { _ in }) {
         self.sessionID = sessionID
         self.sessionRepo = sessionRepo
         self.workoutRepo = workoutRepo
@@ -78,7 +75,6 @@ final class SessionDetailModel {
         self.exerciseRepo = exerciseRepo
         self.machineRepo = machineRepo
         self.calendar = calendar
-        self.onDuplicate = onDuplicate
         self.onRepeat = onRepeat
     }
 
@@ -169,10 +165,20 @@ final class SessionDetailModel {
     /// Whether the PR box uses the accent-bordered variant.
     var prIsAccent: Bool { (session?.prCount ?? 0) > 0 }
 
-    // MARK: - footer hooks (real behaviour: BAK-14 / builders)
+    // MARK: - repeat
 
-    func duplicate() { onDuplicate(sessionID) }
-    func repeatWorkout() { onRepeat(sessionID) }
+    /// The session's workout as it is saved now. Nil when it has been deleted
+    /// or has nothing to perform, so there is nothing to start.
+    private var repeatableWorkout: Workout? {
+        receipt?.workout.flatMap { workout in
+            workout.exercises.contains { !$0.sets.isEmpty } ? workout : nil
+        }
+    }
+    var canRepeat: Bool { repeatableWorkout != nil }
+
+    func repeatWorkout() {
+        if let repeatableWorkout { onRepeat(repeatableWorkout) }
+    }
 
     // MARK: - projection
 

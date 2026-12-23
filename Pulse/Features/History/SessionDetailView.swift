@@ -126,11 +126,8 @@ struct SessionDetailView: View {
         }
     }
 
-    private var footer: some View {
-        HStack(spacing: theme.spacing[2]) {
-            Button("Duplicate") { model.duplicate() }
-                .buttonStyle(PressableButtonStyle(variant: .secondary, size: .sm))
-                .accessibilityIdentifier("session.duplicate")
+    @ViewBuilder private var footer: some View {
+        if model.canRepeat {
             Button("Repeat workout →") { model.repeatWorkout() }
                 .buttonStyle(PressableButtonStyle(variant: .primary, size: .sm))
                 .frame(maxWidth: .infinity)

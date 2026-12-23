@@ -13,6 +13,12 @@ struct YouView: View {
     @Environment(UnitsStore.self) private var unitsStore
     @State private var model: YouModel?
     @State private var path = NavigationPath()
+    /// Starts a workout from a logged session's Repeat button.
+    private let onRepeatWorkout: (Workout) -> Void
+
+    init(onRepeatWorkout: @escaping (Workout) -> Void = { _ in }) {
+        self.onRepeatWorkout = onRepeatWorkout
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -51,7 +57,8 @@ struct YouView: View {
                             sessionRepo: repos.sessions,
                             workoutRepo: repos.workouts,
                             programRepo: repos.programs,
-                            exerciseRepo: repos.exercises, machineRepo: repos.machines))
+                            exerciseRepo: repos.exercises, machineRepo: repos.machines,
+                            onRepeat: onRepeatWorkout))
                 }
             }
         }
