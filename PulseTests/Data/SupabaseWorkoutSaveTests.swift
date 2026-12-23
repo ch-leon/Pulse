@@ -31,6 +31,10 @@ final class SupabaseWorkoutSaveTests: XCTestCase {
         let writes = WorkoutRequests.shared.writes(to: "workouts")
         XCTAssertEqual(writes.map(\.method), ["PATCH"])
         XCTAssertEqual(writes.first?.body["name"] as? String, "Push")
+        XCTAssertEqual(writes.first?.query.contains("id=eq.\(workout.id)"), true, "only this workout")
+        let cleared = WorkoutRequests.shared.writes(to: "workout_exercises")
+        XCTAssertEqual(cleared.map(\.method), ["DELETE"])
+        XCTAssertEqual(cleared.first?.query.contains("workout_id=eq.\(workout.id)"), true, "only its exercises")
         XCTAssertNil(writes.first?.body["program_id"])
     }
 
@@ -46,6 +50,7 @@ final class SupabaseWorkoutSaveTests: XCTestCase {
         let writes = WorkoutRequests.shared.writes()
         XCTAssertEqual(writes.map(\.method), ["PATCH"])
         XCTAssertEqual(writes.first.map { Set($0.body.keys) }, ["rest_seconds"])
+        XCTAssertEqual(writes.first?.query.contains("id=eq.\(workout.id)"), true, "only this workout")
     }
 
     func testASettingForADeletedWorkoutFails() async throws {
@@ -59,7 +64,12 @@ final class SupabaseWorkoutSaveTests: XCTestCase {
 
 /// The requests a test caused, and the rows the pretend server holds.
 private final class WorkoutRequests: @unchecked Sendable {
-    struct Request { let method: String; let table: String; let body: [String: Any] }
+    struct Request {
+        let method: String
+        let table: String
+        let query: String
+        let body: [String: Any]
+    }
 
     static let shared = WorkoutRequests()
     private let lock = NSLock()
@@ -105,7 +115,8 @@ private final class WorkoutRequestProtocol: URLProtocol {
         guard let url = request.url else { return }
         let body = (try? JSONSerialization.jsonObject(with: bodyData())) as? [String: Any] ?? [:]
         let rows = WorkoutRequests.shared.answer(.init(
-            method: request.httpMethod ?? "GET", table: url.lastPathComponent, body: body))
+            method: request.httpMethod ?? "GET", table: url.lastPathComponent,
+            query: url.query ?? "", body: body))
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                                        headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

@@ -17,8 +17,10 @@ final class WorkoutSettingsModel {
 
     let workoutID: Workout.ID
     /// The notes last known to be stored, or nil until the workout has been fetched.
-    /// Changes can be saved from then on, even while the folder list is still loading.
     private var savedNotes: String?
+    /// Whether changes can be made: once the workout has been fetched, even while the
+    /// folder list is still loading. Before that, a change would start from nothing.
+    var canEdit: Bool { savedNotes != nil && !deleted }
     /// Workout writes run one at a time, so the last change made is the one kept
     /// and none can land after a delete.
     private var lastWrite: Task<Void, Never>?
@@ -67,11 +69,12 @@ final class WorkoutSettingsModel {
     }
 
     private func persist(_ setting: WorkoutSetting) async {
+        guard canEdit else { return }
         await enqueue { await self.save(setting) }
     }
 
     private func save(_ setting: WorkoutSetting) async {
-        guard savedNotes != nil, !deleted else { return }
+        guard canEdit else { return }
         saveState = .saving
         do {
             try await workoutRepo.saveSetting(setting, for: workoutID)

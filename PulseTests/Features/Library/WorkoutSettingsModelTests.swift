@@ -161,6 +161,23 @@ final class WorkoutSettingsModelTests: XCTestCase {
         await loading.value
     }
 
+    func testNothingCanBeChangedUntilTheWorkoutHasLoaded() async throws {
+        let store = MockStore(seeded: true)
+        let w = try await seedWorkout(store)
+        let m = model(store, w.id)
+        store.forceError = true
+        await m.load()
+        XCTAssertEqual(m.loadState, .error)
+        XCTAssertFalse(m.canEdit)
+        store.forceError = false
+        await m.toggleWeekday(4)
+        let untouched = try await InMemoryWorkoutRepository(store: store).fetchWorkout(id: w.id)
+        XCTAssertEqual(untouched?.weekdays, [1])
+        await m.load()
+        XCTAssertTrue(m.canEdit)
+        XCTAssertEqual(m.weekdays, [1])
+    }
+
     func testClosingTheSheetWithUnchangedNotesWritesNothing() async throws {
         let store = MockStore(seeded: true)
         let w = try await seedWorkout(store)

@@ -74,9 +74,12 @@ final class WorkoutReorderUITests: XCTestCase {
             // Let the row land before the next tap: the button slides with it, so a
             // quick tap can miss where it was.
             let deadline = Date.now.addingTimeInterval(5)
-            while lastRow.frame.minY - firstRow.frame.minY > before - 20, Date.now < deadline {
+            var gap = before, previous = before
+            repeat {
                 Thread.sleep(forTimeInterval: 0.1)
-            }
+                previous = gap
+                gap = lastRow.frame.minY - firstRow.frame.minY
+            } while (gap > before - 20 || gap != previous) && Date.now < deadline
         }
 
         XCTAssertLessThan(lastRow.frame.minY, firstRow.frame.minY,
