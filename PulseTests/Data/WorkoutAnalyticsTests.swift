@@ -40,68 +40,6 @@ final class WorkoutAnalyticsTests: XCTestCase {
         XCTAssertEqual(best?.reps, 3)
     }
 
-    func testStreakCountsHonoredScheduledDaysAndIgnoresRest() {
-        var cal = Calendar(identifier: .gregorian)
-        cal.firstWeekday = 2 // Monday
-        let day = { (offset: Int) in cal.date(byAdding: .day, value: offset, to: Date())! }
-        // today + yesterday were scheduled & completed; 2-days-ago was a rest day;
-        // 3-days-ago was scheduled & completed → streak should be 3 (rest is transparent).
-        let plan: [Date: DayPlan] = [
-            cal.startOfDay(for: day(0)):  .workout(UUID()),
-            cal.startOfDay(for: day(-1)): .workout(UUID()),
-            cal.startOfDay(for: day(-2)): .rest,
-            cal.startOfDay(for: day(-3)): .workout(UUID())]
-        let completedDays: Set<Date> = [
-            cal.startOfDay(for: day(0)),
-            cal.startOfDay(for: day(-1)),
-            cal.startOfDay(for: day(-3))]
-        XCTAssertEqual(
-            WorkoutAnalytics.streak(plan: plan, completedDays: completedDays,
-                                    asOf: day(0), calendar: cal), 3)
-    }
-
-    func testStreakBreaksOnMissedScheduledDay() {
-        var cal = Calendar(identifier: .gregorian)
-        cal.firstWeekday = 2
-        let day = { (offset: Int) in cal.date(byAdding: .day, value: offset, to: Date())! }
-        let plan: [Date: DayPlan] = [
-            cal.startOfDay(for: day(0)):  .workout(UUID()),
-            cal.startOfDay(for: day(-1)): .workout(UUID())] // scheduled, NOT completed
-        let completedDays: Set<Date> = [cal.startOfDay(for: day(0))]
-        XCTAssertEqual(
-            WorkoutAnalytics.streak(plan: plan, completedDays: completedDays,
-                                    asOf: day(0), calendar: cal), 1)
-    }
-
-    func testStreakCountsDoneDaysUnconditionally() {
-        var cal = Calendar(identifier: .gregorian)
-        cal.firstWeekday = 2
-        let day = { (offset: Int) in cal.date(byAdding: .day, value: offset, to: Date())! }
-        // Both days are `.done` (a session was logged) — they count even though
-        // `completedDays` is empty, because `.done` already encodes completion.
-        let plan: [Date: DayPlan] = [
-            cal.startOfDay(for: day(0)):  .done(UUID()),
-            cal.startOfDay(for: day(-1)): .done(UUID())]
-        XCTAssertEqual(
-            WorkoutAnalytics.streak(plan: plan, completedDays: [],
-                                    asOf: day(0), calendar: cal), 2)
-    }
-
-    func testStreakStopsAtDayWithNoPlanEntry() {
-        var cal = Calendar(identifier: .gregorian)
-        cal.firstWeekday = 2
-        let day = { (offset: Int) in cal.date(byAdding: .day, value: offset, to: Date())! }
-        // Today is done; yesterday has no plan entry → the walk stops at 1.
-        let plan: [Date: DayPlan] = [cal.startOfDay(for: day(0)): .done(UUID())]
-        XCTAssertEqual(
-            WorkoutAnalytics.streak(plan: plan, completedDays: [],
-                                    asOf: day(0), calendar: cal), 1)
-        // Empty plan → no entry at `asOf` → 0.
-        XCTAssertEqual(
-            WorkoutAnalytics.streak(plan: [:], completedDays: [],
-                                    asOf: day(0), calendar: cal), 0)
-    }
-
     func testVolumeAndOneRepMaxEdgeCases() {
         // Zero reps and zero weight both yield zero volume.
         XCTAssertEqual(WorkoutAnalytics.setVolume(set(0, 50, .working)), 0)

@@ -57,7 +57,7 @@ There are four steps, each a GitHub milestone. Issues hold the problem, the sugg
 | Issue | Work | Size | Blocked by | Migration |
 | --- | --- | --- | --- | --- |
 | #116 | Split ActiveWorkoutModel into smaller parts | Large | #93, #96, #97, #101 | No |
-| #117 | Record workout length from the last set | Medium | #91 | Yes |
+| #117 | Record workout length from the last set | Small | Nothing | No |
 | #118 | Fix Skip rest and leftover timers on the lock screen | Small | Nothing | No |
 | #119 | Stop the widget showing yesterday's workout | Small | #93 | No |
 | #120 | Make watch actions apply to the right set | Medium | #116 | No |
@@ -101,7 +101,6 @@ graph LR
   typed["#96 typed"] --> split["#116 split"]
   discard["#97 discard"] --> split["#116 split"]
   lognet["#101 lognet"] --> split["#116 split"]
-  db["#91 db"] --> length["#117 length"]
   start["#93 start"] --> widget["#119 widget"]
   split["#116 split"] --> watch["#120 watch"]
   split["#116 split"] --> progress["#122 progress"]

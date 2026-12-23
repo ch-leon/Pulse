@@ -189,6 +189,40 @@ final class WorkoutSettingsModelTests: XCTestCase {
         XCTAssertNotNil(fetched, "workout must still exist after the failed delete")
     }
 
+    func testDeleteWaitsForASaveInFlight() async throws {
+        let store = MockStore(seeded: true)
+        let w = try await seedWorkout(store)
+        let slow = SlowSaves(InMemoryWorkoutRepository(store: store))
+        let m = WorkoutSettingsModel(workoutID: w.id, workoutRepo: slow,
+                                     scheduleRepo: InMemoryScheduleRepository(store: store),
+                                     folderRepo: InMemoryFolderRepository(store: store))
+        await m.load()
+        let toggle = Task { await m.toggleWeekday(5) }
+        await Task.yield()
+        await m.delete()
+        await toggle.value
+        await m.setNotes("Typed before closing")
+        let left = try await slow.fetchWorkout(id: w.id)
+        XCTAssertNil(left, "a late save must not bring the deleted workout back")
+        XCTAssertTrue(m.deleted)
+    }
+
+    func testQuickChangesDoNotUndoEachOther() async throws {
+        let store = MockStore(seeded: true)
+        let w = try await seedWorkout(store)
+        let slow = SlowSaves(InMemoryWorkoutRepository(store: store))
+        let m = WorkoutSettingsModel(workoutID: w.id, workoutRepo: slow,
+                                     scheduleRepo: InMemoryScheduleRepository(store: store),
+                                     folderRepo: InMemoryFolderRepository(store: store))
+        await m.load()
+        async let weekday: Void = m.toggleWeekday(5)
+        async let rest: Void = m.setRestSeconds(120)
+        _ = await (weekday, rest)
+        let saved = try await slow.fetchWorkout(id: w.id)
+        XCTAssertEqual(saved?.weekdays, [1, 5])
+        XCTAssertEqual(saved?.restSeconds, 120)
+    }
+
     func testFailedMoveRevertsFolderSelection() async throws {
         let store = MockStore(seeded: true)
         let w = try await seedWorkout(store)
@@ -218,4 +252,19 @@ final class WorkoutSettingsModelTests: XCTestCase {
         await m.load()
         XCTAssertEqual(m.folderID, folder.id)
     }
+}
+
+/// Saves take a moment to land, as over a slow connection.
+@MainActor
+private struct SlowSaves: WorkoutRepository {
+    let inner: InMemoryWorkoutRepository
+    init(_ inner: InMemoryWorkoutRepository) { self.inner = inner }
+    func fetchWorkouts() async throws -> [Workout] { try await inner.fetchWorkouts() }
+    func fetchWorkout(id: Workout.ID) async throws -> Workout? { try await inner.fetchWorkout(id: id) }
+    func todaysWorkout(on date: Date) async throws -> Workout? { try await inner.todaysWorkout(on: date) }
+    func saveWorkout(_ workout: Workout) async throws -> Workout {
+        try await Task.sleep(for: .milliseconds(50))
+        return try await inner.saveWorkout(workout)
+    }
+    func deleteWorkout(id: Workout.ID) async throws { try await inner.deleteWorkout(id: id) }
 }

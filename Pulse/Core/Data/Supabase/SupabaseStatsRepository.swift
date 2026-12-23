@@ -6,7 +6,7 @@ import Supabase
 /// the user's sessions / catalog / schedule from Supabase. No stored aggregates.
 struct SupabaseStatsRepository: StatsRepository {
     let client: SupabaseClient
-    private var cal: Calendar { SampleData.calendar }
+    private var cal: Calendar { .training }
 
     private func sessionsInRange(_ sessions: [WorkoutSession], _ range: StatRange) -> [WorkoutSession] {
         // Range→date math lives in WorkoutAnalytics (BAK-231).
@@ -14,42 +14,20 @@ struct SupabaseStatsRepository: StatsRepository {
         return sessions.filter { $0.startedAt > start }
     }
 
-    private func bucketKey(_ date: Date, _ range: StatRange) -> Date {
-        switch range {
-        case .d7, .d30:
-            return cal.startOfDay(for: date)
-        case .m3:
-            let comps = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
-            return cal.date(from: comps)!
-        case .year, .all:
-            let comps = cal.dateComponents([.year, .month], from: date)
-            return cal.date(from: comps)!
-        }
-    }
-
     func volumeSeries(range: StatRange) async throws -> [VolumePoint] {
-        let sessions = sessionsInRange(try await allSessions(), range)
-        var totals: [Date: Double] = [:]
-        for session in sessions {
-            totals[bucketKey(session.startedAt, range), default: 0] += WorkoutAnalytics.sessionVolume(session)
-        }
-        return totals.map { key, volume in
-            VolumePoint(date: key,
-                        label: WorkoutAnalytics.bucketLabel(for: key, range: range, calendar: cal),
-                        volume: volume)
-        }
-        .sorted { $0.date < $1.date }
+        WorkoutAnalytics.volumePoints(for: sessionsInRange(try await allSessions(), range),
+                                      range: range, calendar: cal)
     }
 
     func summary(range: StatRange) async throws -> StatsSummary {
         // One shared sessions fetch feeds the range counts, the PR derivation
         // AND the streak — previously three separate full pulls of
-        // sessions + session_sets, all serial (BAK-213). The catalog and plan
+        // sessions + session_sets, all serial (BAK-213). The catalog and schedule
         // fetches fan out alongside it.
         async let sessionsFetch = allSessions()
         async let exercisesFetch = allExercises()
-        async let planFetch = SupabaseScheduleRepository(client: client).fullSchedule()
-        let (fetched, exercises, plan) = try await (sessionsFetch, exercisesFetch, planFetch)
+        async let scheduleFetch = trainingSchedule()
+        let (fetched, exercises, schedule) = try await (sessionsFetch, exercisesFetch, scheduleFetch)
 
         let sessions = sessionsInRange(fetched, range)
         let durations = sessions.compactMap { s -> TimeInterval? in
@@ -58,13 +36,9 @@ struct SupabaseStatsRepository: StatsRepository {
         let avg = durations.isEmpty ? 0 : durations.reduce(0, +) / Double(durations.count)
         let newPRs = SupabasePRRepository(client: client)
             .newPRs(in: range, sessions: fetched, exercises: exercises).count
-        let completedDays = Set(fetched
-            .filter { $0.endedAt != nil }
-            .map { cal.startOfDay(for: $0.startedAt) })
-        let streak = WorkoutAnalytics.streak(plan: plan, completedDays: completedDays,
-                                             asOf: Date(), calendar: cal)
         return StatsSummary(sessions: sessions.count, newPRs: newPRs,
-                            averageDuration: avg, streak: streak)
+                            averageDuration: avg,
+                            streak: schedule.streak(sessions: fetched, asOf: Date(), calendar: cal))
     }
 
     func volumeByMuscle(range: StatRange) async throws -> [MuscleVolume] {
@@ -84,12 +58,30 @@ struct SupabaseStatsRepository: StatsRepository {
     }
 
     func currentStreak(asOf now: Date) async throws -> Int {
-        let completedDays = Set(try await allSessions()
-            .filter { $0.endedAt != nil }
-            .map { cal.startOfDay(for: $0.startedAt) })
-        let plan = try await SupabaseScheduleRepository(client: client).fullSchedule()
-        return WorkoutAnalytics.streak(plan: plan, completedDays: completedDays,
-                                       asOf: now, calendar: cal)
+        async let sessions = allSessions()
+        async let schedule = trainingSchedule()
+        return try await schedule.streak(sessions: sessions, asOf: now, calendar: cal)
+    }
+
+    /// Everything that decides which days were training days.
+    private struct TrainingSchedule {
+        let entries: [Date: DayPlan]
+        let workouts: [Workout]
+        let cycle: RollingCycle?
+
+        func streak(sessions: [WorkoutSession], asOf now: Date, calendar: Calendar) -> Int {
+            WorkoutAnalytics.streak(entries: entries, workouts: workouts, cycle: cycle,
+                                    sessions: sessions, asOf: now, calendar: calendar)
+        }
+    }
+
+    private func trainingSchedule() async throws -> TrainingSchedule {
+        async let entries = SupabaseScheduleRepository(client: client).fullSchedule()
+        async let cycle = SupabaseRollingCycleRepository(client: client).load()
+        // Only the days matter here, so skip the exercises.
+        async let rows: [WorkoutRow] = try await client.from("workouts").select("id,name,weekdays,order")
+            .execute().value
+        return try await TrainingSchedule(entries: entries, workouts: rows.map { $0.toModel() }, cycle: cycle)
     }
 
     func exerciseVolumeHistory(_ exerciseID: Exercise.ID, lastN: Int) async throws -> [VolumePoint] {

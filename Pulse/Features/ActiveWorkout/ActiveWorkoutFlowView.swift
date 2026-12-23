@@ -27,6 +27,7 @@ struct ActiveWorkoutFlowView: View {
             .accessibilityIdentifier("activeFlow.phase.\(phaseID)")
         }
         .animation(.easeOut(duration: 0.28), value: model.phase)
+        .task(id: model.phase) { await model.prefetchTargets() }
         .task { await model.loadPRBaselines() }
         .sheet(item: Binding(get: { model.activeSheet }, set: { model.activeSheet = $0 })) { sheet in
             Group {
@@ -88,6 +89,8 @@ struct ActiveWorkoutFlowView: View {
         // fallback to the suggested load (BAK-229).
         .onChange(of: model.currentSuggestion) { liveActivity?.sync(); watchBridge?.sync() }
         .onChange(of: model.targetLoaded) { watchBridge?.sync() }
+        // History that lands after the wait ran out leaves `targetLoaded` as it was.
+        .onChange(of: model.canConfirmWatchTarget) { watchBridge?.sync() }
         .onChange(of: model.watchTargetID) { watchBridge?.sync() }
         .onChange(of: theme.palette) { liveActivity?.sync() }
         // Session ended/abandoned: AppShell removes this takeover view while the
