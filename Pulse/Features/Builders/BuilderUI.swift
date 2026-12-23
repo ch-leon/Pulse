@@ -51,6 +51,7 @@ struct BuilderScaffold<Content: View>: View {
     let eyebrow: String
     let primaryLabel: String
     let saving: Bool
+    var canSave = true
     var onOverflow: (() -> Void)? = nil
     let onCancel: () -> Void
     let onPrimary: () -> Void
@@ -82,7 +83,7 @@ struct BuilderScaffold<Content: View>: View {
                     .accessibilityIdentifier("builder-cancel")
                 Button(action: onPrimary) { Text(primaryLabel) }
                     .buttonStyle(PressableButtonStyle(variant: .primary, size: .md))
-                    .disabled(saving)
+                    .disabled(saving || !canSave)
                     .accessibilityIdentifier("builder-primary")
             }
             .padding(theme.spacing[5])

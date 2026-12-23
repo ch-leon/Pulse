@@ -29,6 +29,7 @@ struct WorkoutBuilderView: View {
         BuilderScaffold(
             eyebrow: "EDIT WORKOUT", primaryLabel: "Save workout →",
             saving: model.saveState == .saving,
+            canSave: model.canSave,
             onOverflow: { showSettings = true },
             onCancel: { dismiss() },
             onPrimary: { Task { await model.save() } }
@@ -36,10 +37,15 @@ struct WorkoutBuilderView: View {
             switch model.loadState {
             case .loaded: loadedContent
             case .error:
-                Text("Couldn't load this workout.")
-                    .pulseStyle(.body).foregroundStyle(theme.inkSoft)
-                    .frame(maxWidth: .infinity).padding(.top, theme.spacing[5])
-                    .accessibilityIdentifier("editor.error")
+                VStack(spacing: theme.spacing[3]) {
+                    Text("Couldn't load this workout.")
+                        .pulseStyle(.body).foregroundStyle(theme.inkSoft)
+                        .accessibilityIdentifier("editor.error")
+                    Button("Try again") { Task { await model.load() } }
+                        .buttonStyle(PressableButtonStyle(variant: .secondary, size: .md))
+                        .accessibilityIdentifier("editor.retry")
+                }
+                .frame(maxWidth: .infinity).padding(.top, theme.spacing[5])
             case .loading:
                 ProgressView()
                     .frame(maxWidth: .infinity).padding(.top, theme.spacing[5])
