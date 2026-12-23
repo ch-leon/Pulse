@@ -54,6 +54,15 @@ struct SessionRecap: Equatable, Identifiable {
     }
 }
 
+/// What Today will show on a later day if nothing is logged before it. The widget
+/// uses these when the app hasn't been opened since.
+struct UpcomingDay: Equatable {
+    let dayKey: String             // "2026-12-24"
+    let card: TodayWorkoutCard?
+    let week: [WeekDayCell]
+    let streak: Int
+}
+
 /// Everything the Today screen needs in one projection. Composed from the shared
 /// `RepositoryContainer` repositories by `TodaySnapshotComposer` (BAK-24) — the
 /// screen depends only on this value type, never on a repository directly. Also
@@ -69,6 +78,7 @@ struct TodaySnapshot: Equatable {
     var cycle: RollingCycle? = nil
     var planExplanation: String? = nil
     var doneToday = false
+    var upcoming: [UpcomingDay] = []
 }
 
 /// Deterministic fixtures for SwiftUI previews. Production composes the real

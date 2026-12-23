@@ -49,9 +49,10 @@ struct TodaySnapshotComposer {
         let card = try await composeCard(plan: plan, profile: profile,
                                          completedCount: completed.count,
                                          allWorkouts: allWorkouts)
-        let week = try await composeWeek(now: now, workoutName: workoutName,
-                                         sessions: history,
-                                         allWorkouts: allWorkouts, cycle: cycle)
+        var weekEntries: [Date: DayPlan] = [:]
+        for day in weekDays(containing: now) { weekEntries[day] = try await schedule.plan(for: day) }
+        let week = composeWeek(now: now, entries: weekEntries, workoutName: workoutName,
+                               sessions: history, allWorkouts: allWorkouts, cycle: cycle)
         let yesterday = composeRecap(completed.first, all: history,
                                      workoutName: workoutName)
 
@@ -64,7 +65,48 @@ struct TodaySnapshotComposer {
             yesterday: yesterday, availableWorkouts: allWorkouts, cycle: cycle,
             planExplanation: explanation(for: plan, entry: entry, cycle: cycle,
                                          workouts: allWorkouts, history: history, now: now),
-            doneToday: { if case .done? = plan { return true }; return false }())
+            doneToday: { if case .done? = plan { return true }; return false }(),
+            upcoming: await composeUpcoming(after: now, plan: plan, streak: streak, profile: profile,
+                                            completedCount: completed.count, workoutName: workoutName,
+                                            sessions: history, allWorkouts: allWorkouts, cycle: cycle))
+    }
+
+    // MARK: - The days after today
+
+    /// The next six days, each as Today would show it if nothing more is logged: a
+    /// rolling cycle keeps its next workout in place, and a planned workout left
+    /// undone ends the streak. Only the widget needs these, so failing to load the
+    /// plans leaves them out instead of failing Today.
+    private func composeUpcoming(after now: Date, plan: DayPlan?, streak: Int, profile: UserProfile,
+                                 completedCount: Int, workoutName: [UUID: String],
+                                 sessions: [WorkoutSession], allWorkouts: [Workout],
+                                 cycle: RollingCycle?) async -> [UpcomingDay] {
+        let days = (1...6).map { day($0, after: now) }
+        guard let last = days.last else { return [] }
+        // Later days can fall in next week, whose strip needs its own plans.
+        let needed = Array(Set(weekDays(containing: now) + weekDays(containing: last))).sorted()
+        guard let entries = try? await schedule.plans(on: needed) else { return [] }
+        let trainedToday = sessions.contains {
+            $0.endedAt != nil && !$0.sets.isEmpty && calendar.isDate($0.startedAt, inSameDayAs: now)
+        }
+        var streak = streak
+        var previous = trainedToday ? nil : plan
+        return days.map { day in
+            if case .workout? = previous { streak = 0 }
+            let plan = ScheduleResolver.plan(for: day, entry: entries[day], workouts: allWorkouts,
+                                             calendar: calendar, cycle: cycle, sessions: sessions, today: day)
+            previous = plan
+            var card: TodayWorkoutCard?
+            if case let .workout(id)? = plan, let workout = allWorkouts.first(where: { $0.id == id }) {
+                // The widget shows the day number but not the week, which needs the program.
+                card = self.card(for: workout, profile: profile, completedCount: completedCount, perWeek: 1)
+            }
+            return UpcomingDay(
+                dayKey: calendar.dayKey(for: day), card: card,
+                week: composeWeek(now: day, entries: entries, workoutName: workoutName, sessions: sessions,
+                                  allWorkouts: allWorkouts, cycle: cycle),
+                streak: streak)
+        }
     }
 
     // MARK: - Hero card
@@ -99,6 +141,11 @@ struct TodaySnapshotComposer {
         // workout is "day N+1", and weeks advance every `workouts-per-week`.
         // Shared with SessionDetailModel's receipt line (BAK-218).
         let perWeek = max(1, (try await programs.activeProgram())?.workouts.count ?? 1)
+        return card(for: workout, profile: profile, completedCount: completedCount, perWeek: perWeek)
+    }
+
+    private func card(for workout: Workout, profile: UserProfile,
+                      completedCount: Int, perWeek: Int) -> TodayWorkoutCard {
         let (week, day) = ProgramWeekDay.weekAndDay(sessionOrdinal: completedCount + 1,
                                                     perWeek: perWeek)
         return TodayWorkoutCard(
@@ -113,26 +160,33 @@ struct TodaySnapshotComposer {
 
     // MARK: - Week strip (always exactly 7 cells, Mon–Sun)
 
-    private func composeWeek(now: Date, workoutName: [UUID: String],
-                             sessions: [WorkoutSession],
-                             allWorkouts: [Workout], cycle: RollingCycle?) async throws -> [WeekDayCell] {
-        let today = calendar.startOfDay(for: now)
-        let weekday = calendar.component(.weekday, from: today)   // 1=Sun…7=Sat
+    /// The start of each day in the week holding `date`, Monday first.
+    private func weekDays(containing date: Date) -> [Date] {
+        let weekday = calendar.component(.weekday, from: date)    // 1=Sun…7=Sat
         let offsetFromMonday = (weekday + 5) % 7                  // Mon→0 … Sun→6
-        let monday = calendar.date(byAdding: .day, value: -offsetFromMonday, to: today)!
+        return (0..<7).map { day($0 - offsetFromMonday, after: date) }
+    }
+
+    private func day(_ offset: Int, after date: Date) -> Date {
+        let start = calendar.startOfDay(for: date)
+        return calendar.startOfDay(for: calendar.date(byAdding: .day, value: offset, to: start)!)
+    }
+
+    private func composeWeek(now: Date, entries: [Date: DayPlan], workoutName: [UUID: String],
+                             sessions: [WorkoutSession],
+                             allWorkouts: [Workout], cycle: RollingCycle?) -> [WeekDayCell] {
         let letters = ["M", "T", "W", "T", "F", "S", "S"]
         let sessionByID = Dictionary(sessions.map { ($0.id, $0) },
                                      uniquingKeysWith: { first, _ in first })
 
         var cells: [WeekDayCell] = []
-        for i in 0..<7 {
-            let day = calendar.date(byAdding: .day, value: i, to: monday)!
+        for (i, day) in weekDays(containing: now).enumerated() {
             let state: WeekDayCell.State
             let label: String
             // Resolve through ScheduleResolver so recurring weekdays fill the strip
             // even when no explicit plan_entry exists in the schedule store.
             switch ScheduleResolver.plan(for: day,
-                                         entry: try await schedule.plan(for: day),
+                                         entry: entries[day],
                                          workouts: allWorkouts, calendar: calendar,
                                          cycle: cycle, sessions: sessions, today: now) {
             case .done(let sessionID)?:
@@ -140,7 +194,7 @@ struct TodaySnapshotComposer {
                 label = sessionByID[sessionID]
                     .flatMap { Self.displayName(of: $0, workoutName: workoutName) } ?? "Done"
             case .workout(let id)?:
-                state = calendar.isDate(day, inSameDayAs: today) ? .today : .plan
+                state = calendar.isDate(day, inSameDayAs: now) ? .today : .plan
                 label = workoutName[id] ?? "Workout"
             case .rest?:
                 state = .rest

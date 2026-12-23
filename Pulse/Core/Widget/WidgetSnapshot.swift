@@ -10,6 +10,17 @@ struct WeekCellSnapshot: Codable, Equatable {
     var state: String           // "done" | "today" | "plan" | "rest" (WeekDayCell.State.rawValue)
 }
 
+/// What the widget shows on a later day if the app isn't opened before then.
+struct WidgetDay: Codable, Equatable {
+    var key: String                     // "2026-12-24"
+    var programLabel: String?
+    var dayLabel: String?
+    var workoutName: String?            // nil = rest / no workout
+    var exerciseCount: Int?
+    var week: [WeekCellSnapshot]
+    var streak: Int
+}
+
 struct WidgetSnapshot: Codable, Equatable {
     var palette: String                 // Palette.rawValue — "coastal" | "mint"
     var generatedAt: Date
@@ -20,6 +31,15 @@ struct WidgetSnapshot: Codable, Equatable {
     var week: [WeekCellSnapshot]        // exactly 7 when valid
     var streak: Int
     var startRoute: String              // deep link the widget taps into
+    /// The days after `generatedAt`. Optional because older builds didn't save it.
+    var upcoming: [WidgetDay]?
+    /// Past the last saved day. Only ever set on a copy to show, so it isn't saved.
+    var isOutOfDate = false
+
+    private enum CodingKeys: String, CodingKey {
+        case palette, generatedAt, programLabel, dayLabel, todayWorkoutName, exerciseCount,
+             week, streak, startRoute, upcoming
+    }
 
     /// Completed days this week.
     var doneCount: Int { week.filter { $0.state == "done" }.count }
@@ -29,24 +49,36 @@ struct WidgetSnapshot: Codable, Equatable {
     /// A corrupt/partial week (not exactly 7 cells) is treated as invalid → fallback.
     var hasValidWeek: Bool { week.count == 7 }
 
-    /// A copy with the workout dropped, used for a timeline entry that crosses
-    /// into a new day so a stale snapshot never shows yesterday's workout — the
-    /// rest/neutral treatment renders instead, deep-linking to the Today tab (BAK-19).
-    func staleNeutralized() -> WidgetSnapshot {
+    /// The line above the workout, and what stands in for it when there is none.
+    var eyebrow: String {
+        if isOutOfDate { return "PULSE" }
+        return isRestDay ? "REST DAY" : "TODAY · \(programLabel ?? "")"
+    }
+    var noWorkoutMessage: String { isOutOfDate ? "Open to refresh." : "Recover." }
+
+    /// What to show on `date`: the day this was saved, one of the days saved with it,
+    /// or nothing about training, opening Today rather than starting a workout.
+    func showing(on date: Date, calendar: Calendar) -> WidgetSnapshot {
+        let key = calendar.dayKey(for: date)
+        guard key != calendar.dayKey(for: generatedAt) else { return self }
+        let day = upcoming?.first { $0.key == key }
         var copy = self
-        copy.todayWorkoutName = nil
-        copy.exerciseCount = nil
-        copy.dayLabel = nil
-        copy.programLabel = nil
-        copy.startRoute = WidgetDeepLink.today.url.absoluteString
+        copy.upcoming = nil
+        copy.isOutOfDate = day == nil
+        copy.programLabel = day?.programLabel
+        copy.dayLabel = day?.dayLabel
+        copy.todayWorkoutName = day?.workoutName
+        copy.exerciseCount = day?.exerciseCount
+        copy.week = day?.week ?? week.map { WeekCellSnapshot(dayLetter: $0.dayLetter, state: "rest") }
+        copy.streak = day?.streak ?? 0
+        copy.startRoute = (copy.isRestDay ? WidgetDeepLink.today : .startToday).url.absoluteString
         return copy
     }
 }
 
 extension WidgetSnapshot {
-    /// Fixed sample used by the widget placeholder and the store fallback. The
-    /// date is fixed so fixtures are deterministic; the now-entry always renders
-    /// it as-is (only the synthetic midnight entry re-derives staleness).
+    /// Fixed sample used by the widget placeholder, the gallery preview and the store
+    /// fallback. Its date is long past, so the fallback shows as out of date.
     static let sample = WidgetSnapshot(
         palette: "coastal",
         generatedAt: Date(timeIntervalSinceReferenceDate: 800_000_000),

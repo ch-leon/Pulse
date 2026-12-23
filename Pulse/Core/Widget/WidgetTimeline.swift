@@ -9,19 +9,23 @@ struct WidgetTimelineEntry: Equatable {
 }
 
 enum WidgetTimeline {
-    /// A now-entry (snapshot as-is) plus a next-midnight entry whose snapshot is
-    /// neutralised, so a workout never shows stale into a new day.
+    /// One entry for now and one for each later midnight, until the saved days run
+    /// out. The day is checked every time: iOS asks again at midnight, when the saved
+    /// snapshot is still the one from the day before.
     static func entries(snapshot: WidgetSnapshot, now: Date,
-                        calendar: Calendar = .current) -> [WidgetTimelineEntry] {
-        var result = [WidgetTimelineEntry(date: now, snapshot: snapshot)]
-        if let midnight = nextMidnight(after: now, calendar: calendar) {
-            result.append(WidgetTimelineEntry(date: midnight, snapshot: snapshot.staleNeutralized()))
+                        calendar: Calendar = .training(in: .current)) -> [WidgetTimelineEntry] {
+        var result: [WidgetTimelineEntry] = []
+        var date = now
+        while true {
+            let shown = snapshot.showing(on: date, calendar: calendar)
+            result.append(WidgetTimelineEntry(date: date, snapshot: shown))
+            guard !shown.isOutOfDate, let midnight = nextMidnight(after: date, calendar: calendar) else { return result }
+            date = midnight
         }
-        return result
     }
 
     /// When WidgetKit should request the next timeline — the upcoming midnight.
-    static func nextRefresh(after now: Date, calendar: Calendar = .current) -> Date {
+    static func nextRefresh(after now: Date, calendar: Calendar = .training(in: .current)) -> Date {
         nextMidnight(after: now, calendar: calendar) ?? now.addingTimeInterval(3600)
     }
 
