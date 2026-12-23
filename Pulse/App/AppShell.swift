@@ -257,6 +257,11 @@ struct AppShell: View {
                                 session.restore(from: saved)
                                 resumable = nil
                             },
+                            onFinish: {
+                                session.restore(from: saved)
+                                session.finishEarly()
+                                resumable = nil
+                            },
                             onDiscard: {
                                 if activeSessionStore.owns(saved) { activeSessionStore.clear() }
                                 resumable = nil
