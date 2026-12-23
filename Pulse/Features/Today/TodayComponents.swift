@@ -5,12 +5,14 @@ import SwiftUI
 struct Eyebrow: View {
     @Environment(Theme.self) private var theme
     let text: String
-    var emphasis: Double = 1.0
-    init(_ text: String, emphasis: Double = 1.0) { self.text = text; self.emphasis = emphasis }
+    /// Label color. Defaults to the soft ink used on `bg`/`surface`; pass
+    /// `theme.onAccent` on an accent-filled card.
+    var color: Color?
+    init(_ text: String, color: Color? = nil) { self.text = text; self.color = color }
     var body: some View {
         Text(text.uppercased())
             .pulseStyle(.eyebrow)
-            .foregroundStyle(theme.inkSoft.opacity(emphasis))
+            .foregroundStyle(color ?? theme.inkSoft)
     }
 }
 

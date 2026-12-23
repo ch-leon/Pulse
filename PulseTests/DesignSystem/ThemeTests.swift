@@ -57,4 +57,10 @@ final class ThemeTests: XCTestCase {
         theme.palette = .mint
         XCTAssertEqual(rgba(theme.inkSoft).a, 0.64, accuracy: 0.01)
     }
+
+    /// Both palettes are dark. If the app followed light mode, system lists would
+    /// turn white behind cream text.
+    func testAppIsAlwaysDark() {
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "UIUserInterfaceStyle") as? String, "Dark")
+    }
 }
