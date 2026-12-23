@@ -93,12 +93,9 @@ struct SupabaseFolderRepository: FolderRepository {
         struct FolderPlace: Decodable { let id: UUID; let parentFolderId: UUID? }
         struct ProgramPlace: Decodable { let id: UUID; let folderId: UUID? }
         struct WorkoutPlace: Decodable { let programId: UUID; let folderId: UUID? }
-        async let folderRows: [FolderPlace] = client.from("folders")
-            .select("id,parent_folder_id").execute().value
-        async let programRows: [ProgramPlace] = client.from("programs")
-            .select("id,folder_id").execute().value
-        async let workoutRows: [WorkoutPlace] = client.from("workouts")
-            .select("program_id,folder_id").execute().value
+        async let folderRows: [FolderPlace] = allRows("folders", "id,parent_folder_id")
+        async let programRows: [ProgramPlace] = allRows("programs", "id,folder_id")
+        async let workoutRows: [WorkoutPlace] = allRows("workouts", "program_id,folder_id")
         let (folders, programs, workouts) = try await (folderRows, programRows, workoutRows)
         return FolderDeletionCount(
             deleting: id,
@@ -109,6 +106,19 @@ struct SupabaseFolderRepository: FolderRepository {
 
     func deleteFolder(id: Folder.ID) async throws {
         try await client.from("folders").delete().eq("id", value: id.uuidString).execute()
+    }
+
+    /// Every row of a table, read in pages. The API caps a single response, and rows
+    /// missing from a count would understate what a delete removes.
+    private func allRows<Row: Decodable & Sendable>(_ table: String, _ columns: String) async throws -> [Row] {
+        let pageSize = 250
+        var rows: [Row] = []
+        while true {
+            let page: [Row] = try await client.from(table).select(columns).order("id")
+                .range(from: rows.count, to: rows.count + pageSize - 1).execute().value
+            rows += page
+            if page.count < pageSize { return rows }
+        }
     }
 
     private func allFolders() async throws -> [Folder] {

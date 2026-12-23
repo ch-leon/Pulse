@@ -53,6 +53,13 @@ final class FolderDeletionTests: XCTestCase {
                        + "including 1 from its programs kept outside this folder. This can't be undone.")
     }
 
+    func testAFailedCountSaysSo() {
+        let top = Folder(id: UUID(), name: "Top", color: .blue, parentID: nil)
+        let message = PendingFolderDelete(folder: LibraryModel.project(top), contents: nil).message
+        XCTAssertEqual(message, "Couldn't check what's inside \"Top\". Deleting it also deletes any folders, "
+                       + "programs and workouts in it. This can't be undone.")
+    }
+
     func testClosingTheAlertDoesNotLoseTheConfirmedDelete() async throws {
         let store = MockStore(seeded: false)
         let repo = InMemoryFolderRepository(store: store)
