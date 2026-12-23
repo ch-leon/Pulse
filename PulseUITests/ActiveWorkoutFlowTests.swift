@@ -221,13 +221,17 @@ final class ActiveWorkoutFlowTests: XCTestCase {
         XCTAssertNotEqual(app.staticTexts["active.exerciseName"].label, before)   // landed on a different exercise
     }
 
-    // Issue #101: with no answer from the network, Log still opens and works.
+    // Issue #101: with no answer from the network, Log still opens and works, and it
+    // records the weight on screen once a past one turns up.
     func testLogWorksWhenHistoryNeverLoads() {
         let app = launch(extraArguments: ["-uiTestStalledHistory"])
         startAndBegin(app)
         let log = app.buttons["active.log"]
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: log)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed)
+        let weight = app.staticTexts["active.stepper.weight.value"]
+        let known = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "60 kg"), object: weight)
+        XCTAssertEqual(XCTWaiter.wait(for: [known], timeout: 20), .completed)
         log.tap()
         XCTAssertTrue(app.buttons["rest.skip"].waitForExistence(timeout: 5))
     }

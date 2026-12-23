@@ -57,7 +57,7 @@ final class PlanModel {
          rollingCycles: (any RollingCycleRepository)? = nil,
          sessions: (any SessionRepository)? = nil,
          bufferedSessions: @escaping () -> [WorkoutSession] = { [] },
-         calendar: Calendar = .current,
+         calendar: Calendar = .training,
          now: Date = Date()) {
         self.rollingCycles = rollingCycles
         self.sessions = sessions

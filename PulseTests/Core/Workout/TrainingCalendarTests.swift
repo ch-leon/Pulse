@@ -18,6 +18,25 @@ final class TrainingCalendarTests: XCTestCase {
         XCTAssertEqual(Calendar.training.firstWeekday, 2)
     }
 
+    /// Flying west with the app open: a midnight picked before the flight is the
+    /// evening before in the new zone, and an edit must still change the picked day.
+    func testAPlanEditKeepsItsDayAfterTheTimeZoneChanges() async throws {
+        let before = Calendar.training
+        let picked = try XCTUnwrap(before.day(fromKey: "2026-06-16"))
+        setenv("TZ", "Pacific/Honolulu", 1)
+        NSTimeZone.resetSystemTimeZone()
+        defer {
+            unsetenv("TZ")
+            NSTimeZone.resetSystemTimeZone()
+        }
+        XCTAssertEqual(Calendar.training, before)
+        let schedule = RecordingSchedule()
+        let plan = PlanModel(schedule: schedule,
+                             workouts: InMemoryWorkoutRepository(store: MockStore()))
+        await plan.assignRestDay(picked)
+        XCTAssertEqual(schedule.saved.map { Calendar.training.dayKey(for: $0) }, ["2026-06-16"])
+    }
+
     func testAnEarlyOrLateWorkoutChartsOnItsOwnDay() async throws {
         // Both moments fall on a different date in UTC.
         for (cal, hour) in [(brisbane, 6), (losAngeles, 20)] {
@@ -60,4 +79,11 @@ final class TrainingCalendarTests: XCTestCase {
         let streak = try await stats.currentStreak(asOf: tuesday(brisbane, hour: 8))
         XCTAssertEqual(streak, 1)
     }
+}
+
+private final class RecordingSchedule: ScheduleRepository {
+    private(set) var saved: [Date] = []
+    func plan(for date: Date) async throws -> DayPlan? { nil }
+    func upcoming(from date: Date, days: Int) async throws -> [(date: Date, plan: DayPlan)] { [] }
+    func setPlan(_ plan: DayPlan?, on date: Date) async throws { saved.append(date) }
 }

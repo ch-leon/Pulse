@@ -20,7 +20,7 @@ struct ActiveSetView: View {
     @State private var cuesExpanded = false
     private var canLogEntry: Bool {
         entryRevision == model.targetRevision
-            && (model.canLogTarget || editedWeight || NumberEntry.value(weightDraft) != nil)
+            && (model.canLog(showing: weight) || editedWeight || NumberEntry.value(weightDraft) != nil)
     }
 
     private var step: WorkoutStep { model.currentStep }
@@ -84,6 +84,14 @@ struct ActiveSetView: View {
             guard !Task.isCancelled, model.targetRevision == revision else { return }
             if !editedReps { reps = model.seedReps }
             if !editedWeight { weight = model.seedWeight }
+        }
+        // Machines and past weights can arrive before the set's own history does,
+        // so keep numbers the lifter hasn't edited in step with the model.
+        .onChange(of: model.seedWeight) { _, seed in
+            if entryRevision == model.targetRevision, !editedWeight { weight = seed }
+        }
+        .onChange(of: model.seedReps) { _, seed in
+            if entryRevision == model.targetRevision, !editedReps { reps = seed }
         }
     }
 

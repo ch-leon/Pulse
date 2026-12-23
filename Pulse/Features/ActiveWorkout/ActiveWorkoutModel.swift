@@ -90,6 +90,9 @@ final class ActiveWorkoutModel {
     private(set) var catalogLoading = false
     private(set) var catalogError: String? = nil
     private(set) var startedAt: Date = .now
+    /// When the latest set was logged. The workout ends here, so finishing late, or
+    /// days later from the resume banner, doesn't stretch it.
+    private var lastLoggedAt: Date?
     var activeSheet: ActiveSheet?
     /// false when no session is running (drives the app-shell takeover branch).
     private(set) var isActive: Bool = false
@@ -139,9 +142,10 @@ final class ActiveWorkoutModel {
     var canConfirmWatchTarget: Bool {
         targetLoaded && !historyUnavailable && (selectedMachineID(forExercise: currentStep.exIdx) == nil || targetHistory != nil || seedWeight > 0)
     }
-    /// Whether the set can be logged as shown. History still loading only holds it
-    /// back while there is no weight to show, so a quick tap can't record 0 kg.
-    var canLogTarget: Bool { targetLoaded || seedWeight > 0 }
+    /// Whether a set showing this weight can be logged. History still loading only
+    /// holds it back at zero, so a quick tap can't record 0 kg. Ask about the weight
+    /// on screen: that is what Log records, and it can trail `seedWeight`.
+    func canLog(showing weight: Double) -> Bool { targetLoaded || weight > 0 }
     private var sessionGeneration = UUID()
     private(set) var conventionOverrides: [Int: LoadConvention] = [:]
     var machineError: String?
@@ -229,6 +233,7 @@ final class ActiveWorkoutModel {
         machineSelections = [:]
         loggedSets = [:]
         startedAt = .now
+        lastLoggedAt = nil
         restEndsAt = nil
         isActive = true
         activeSheet = nil
@@ -288,6 +293,7 @@ final class ActiveWorkoutModel {
         }
         loggedSets = snapshot.loggedSets
         startedAt = snapshot.startedAt
+        lastLoggedAt = snapshot.lastLoggedAt
         restEndsAt = snapshot.restEndsAt
         isActive = true
         activeSheet = nil
@@ -314,7 +320,7 @@ final class ActiveWorkoutModel {
                               machineSelections: machineSelections, conventionOverrides: conventionOverrides, finishingSession: pendingSession, ownerID: sessionScope?.owner, sessionID: sessionID, stepOrder: stepOrder,
                               templateStepCount: templateStepCount, recordedMachineNames: recordedMachineNames,
                               recordedExercises: recordedExercises,
-                              correctedSetIDs: correctedSetIDs)
+                              correctedSetIDs: correctedSetIDs, lastLoggedAt: lastLoggedAt)
     }
 
     /// Persist the running session after a state change. Guarded on `isActive` so
@@ -355,7 +361,7 @@ final class ActiveWorkoutModel {
         if pendingSession != nil { await retrySave(); return }
         let sets = loggedSets.values.sorted { $0.order < $1.order }
         pendingSession = WorkoutSession(id: sessionID, workoutID: workout.id, workoutName: workout.name,
-                                        startedAt: startedAt, endedAt: now, sets: sets,
+                                        startedAt: startedAt, endedAt: lastLoggedAt ?? now, sets: sets,
                                         countsTowardRotation: !sets.isEmpty && (sets.count == steps.count || countShortenedSession))
         await attemptSave()
     }
@@ -418,6 +424,7 @@ final class ActiveWorkoutModel {
                                          partialReps: partials.flatMap { $0 > 0 ? $0 : nil })
         if let set = loggedSets[stepIdx], let id = set.machineID { recordedMachineNames[id] = receiptMachineName(set) }
         doneSteps.insert(stepIdx)
+        lastLoggedAt = now
 
         if nextStepIndex == nil {
             phase = .summary
@@ -1307,7 +1314,7 @@ final class ActiveWorkoutModel {
         // Canonical volume (working/amrap only — warmup & dropset & failure excluded),
         // matching Stats/History so totals agree app-wide.
         let volume = logged.reduce(0) { $0 + WorkoutAnalytics.setVolume($1) }
-        let elapsed = Int((pendingSession?.endedAt ?? .now).timeIntervalSince(startedAt) / 60)
+        let elapsed = Int((pendingSession?.endedAt ?? lastLoggedAt ?? .now).timeIntervalSince(startedAt) / 60)
         let byExercise = Dictionary(grouping: logged, by: \.exerciseID)
         let prs = byExercise.reduce(into: 0) { count, pair in
             // No baseline means no prior history for this exercise — a

@@ -247,11 +247,19 @@ struct EmptyHistoryRepository: HistoryRepository {
     func recentSetGroups(exerciseID: Exercise.ID) async throws -> [HistoricSetGroup] { [] }
 }
 
-/// History that never arrives, as on a connection that hangs.
+/// A connection that hangs: a set's own history never arrives, while past sessions
+/// turn up long after the set is on screen.
 struct StalledHistoryRepository: HistoryRepository {
+    private let backing = MockHistoryRepository(tagged: true)
+
     func recentSetGroups(exerciseID: Exercise.ID) async throws -> [HistoricSetGroup] {
+        try await Task.sleep(for: .seconds(12))
+        return try await backing.recentSetGroups(exerciseID: exerciseID)
+    }
+
+    func latestWorkingGroup(for setup: WorkoutSetup) async throws -> HistoricSetGroup? {
         try await Task.sleep(for: .seconds(3_600))
-        return []
+        return nil
     }
 }
 

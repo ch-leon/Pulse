@@ -45,16 +45,39 @@ final class TargetLoadingTests: XCTestCase {
     func testAPlannedWeightCanBeLoggedBeforeHistoryArrives() {
         let m = model(ControlledHistory(stalled: true), weight: 50)
         XCTAssertFalse(m.targetLoaded)
-        XCTAssertTrue(m.canLogTarget)
+        XCTAssertTrue(m.canLog(showing: m.seedWeight))
         XCTAssertFalse(m.canConfirmWatchTarget, "the watch still waits for the real target")
+    }
+
+    /// The plan's weight is known only once the machines are, after the set is on
+    /// screen. Log must judge the weight it would record, not the one still coming.
+    func testAScreenStillShowingZeroCannotLogAWeightThatJustArrived() async {
+        let machines = SlowMachines()
+        let m = ActiveWorkoutModel(exerciseRepo: MockSwapAlternativesRepository(),
+                                   historyRepo: ControlledHistory(stalled: true),
+                                   sessionWriter: MockSessionWriter(), machineRepo: machines)
+        m.targetWait = .seconds(30)
+        m.startWorkout(Workout(name: "Upper", order: 0, exercises: [
+            WorkoutExercise(exercise: bench, sets: [SetSpec(reps: 10, rir: 1, type: .working, weight: 60)])
+        ]))
+        m.beginSets()
+        let seeding = Task { await m.awaitSuggestion() }
+        let shown = m.seedWeight
+        XCTAssertEqual(shown, 0)
+        await eventually { machines.isWaiting }
+        machines.release()
+        await eventually { m.seedWeight == 60 }
+        XCTAssertFalse(m.canLog(showing: shown))
+        XCTAssertTrue(m.canLog(showing: 60))
+        seeding.cancel()
     }
 
     func testAConnectionThatHangsOnlyHoldsLogBriefly() async {
         let history = ControlledHistory(weights: [bench.id: 60], stalled: true)
         let m = model(history, wait: .milliseconds(50))
         let seeding = Task { await m.awaitSuggestion() }
-        XCTAssertFalse(m.canLogTarget, "there is no weight to show yet")
-        await eventually { m.canLogTarget }
+        XCTAssertFalse(m.canLog(showing: m.seedWeight), "there is no weight to show yet")
+        await eventually { m.canLog(showing: m.seedWeight) }
         XCTAssertTrue(m.historyUnavailable)
         XCTAssertFalse(m.canConfirmWatchTarget)
 
@@ -129,4 +152,19 @@ private final class ControlledHistory: HistoryRepository {
             SessionSet(exerciseID: exerciseID, order: 0, reps: 10, weight: weight, type: .working)
         ])]
     }
+}
+
+/// No machines, answered only when released.
+@MainActor
+private final class SlowMachines: MachineRepository {
+    private var waiting: CheckedContinuation<Void, Never>?
+    var isWaiting: Bool { waiting != nil }
+    func release() { waiting?.resume(); waiting = nil }
+    func machines(forExercise exerciseID: Exercise.ID) async throws -> [Machine] {
+        await withCheckedContinuation { waiting = $0 }
+        return []
+    }
+    func saveMachine(_ machine: Machine) async throws -> Machine { machine }
+    func prefer(_ id: Machine.ID, for exerciseID: Exercise.ID) async throws {}
+    func archiveMachine(id: Machine.ID) async throws {}
 }

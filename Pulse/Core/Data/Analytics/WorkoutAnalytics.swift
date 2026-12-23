@@ -67,7 +67,7 @@ enum WorkoutAnalytics {
     static func streak(entries: [Date: DayPlan], workouts: [Workout], cycle: RollingCycle?,
                        sessions: [WorkoutSession], asOf: Date,
                        calendar: Calendar = .training) -> Int {
-        let logged = Dictionary(grouping: sessions.filter { $0.endedAt != nil }) {
+        let logged = Dictionary(grouping: sessions.filter { $0.endedAt != nil && !$0.sets.isEmpty }) {
             calendar.startOfDay(for: $0.startedAt)
         }
         let done = entries.compactMap { day, plan -> Date? in

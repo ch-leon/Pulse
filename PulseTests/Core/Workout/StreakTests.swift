@@ -42,6 +42,16 @@ final class StreakTests: XCTestCase {
         XCTAssertEqual(streak(workouts: [upper, lower], cycle: cycle(), sessions: sessions, asOf: june(18, hour: 20)), 1)
     }
 
+    func testDaysBeforeTheCycleStartedFollowTheWeekdayPlan() {
+        var push = upper
+        push.weekdays = [1, 2]
+        let sessions = [15, 16, 18].map { session($0) }     // Mon and Tue by weekday, Thu in the cycle
+        XCTAssertEqual(streak(workouts: [push, lower], cycle: cycle(from: 18), sessions: sessions,
+                              asOf: june(18, hour: 20)), 3)
+        XCTAssertEqual(streak(workouts: [push, lower], cycle: cycle(from: 18), sessions: [session(15), session(18)],
+                              asOf: june(18, hour: 20)), 1, "Tuesday was missed")
+    }
+
     func testTodayCannotBreakTheStreakUntilItIsOver() {
         let sessions = [14, 15, 16, 18].map { session($0) }
         XCTAssertEqual(streak(workouts: [upper, lower], cycle: cycle(), sessions: sessions, asOf: june(19, hour: 7)), 4)

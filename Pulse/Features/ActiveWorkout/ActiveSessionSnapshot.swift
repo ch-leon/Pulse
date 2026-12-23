@@ -40,6 +40,7 @@ struct ActiveSessionSnapshot: Codable, Equatable {
     var recordedMachineNames: [UUID: String]?
     var recordedExercises: [UUID: Exercise]?
     var correctedSetIDs: Set<UUID>?
+    var lastLoggedAt: Date?
 
     /// Past any real workout, while still covering an overnight background kill.
     static let resumeMaxAge: TimeInterval = 24 * 60 * 60
@@ -53,7 +54,7 @@ struct ActiveSessionSnapshot: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case version, workout, phase, stepIdx, doneSteps, swaps, loggedSets,
-             startedAt, restEndsAt, machineSelections, conventionOverrides, finishingSession, ownerID, sessionID, stepOrder, templateStepCount, recordedMachineNames, recordedExercises, correctedSetIDs
+             startedAt, restEndsAt, machineSelections, conventionOverrides, finishingSession, ownerID, sessionID, stepOrder, templateStepCount, recordedMachineNames, recordedExercises, correctedSetIDs, lastLoggedAt
     }
 
     init(workout: Workout, phase: ActiveWorkoutModel.Phase, stepIdx: Int,
@@ -61,7 +62,7 @@ struct ActiveSessionSnapshot: Codable, Equatable {
          loggedSets: [Int: SessionSet], startedAt: Date, restEndsAt: Date?,
          machineSelections: [Int: Machine.ID?] = [:], conventionOverrides: [Int: LoadConvention]? = nil,
          finishingSession: WorkoutSession? = nil, ownerID: UUID? = nil, sessionID: UUID? = nil, stepOrder: [Int]? = nil, templateStepCount: Int? = nil,
-         recordedMachineNames: [UUID: String]? = nil, recordedExercises: [UUID: Exercise]? = nil, correctedSetIDs: Set<UUID>? = nil) {
+         recordedMachineNames: [UUID: String]? = nil, recordedExercises: [UUID: Exercise]? = nil, correctedSetIDs: Set<UUID>? = nil, lastLoggedAt: Date? = nil) {
         self.workout = workout; self.phase = phase; self.stepIdx = stepIdx
         self.doneSteps = doneSteps; self.swaps = swaps; self.loggedSets = loggedSets
         self.startedAt = startedAt; self.restEndsAt = restEndsAt
@@ -73,6 +74,7 @@ struct ActiveSessionSnapshot: Codable, Equatable {
         self.recordedMachineNames = recordedMachineNames
         self.recordedExercises = recordedExercises
         self.correctedSetIDs = correctedSetIDs
+        self.lastLoggedAt = lastLoggedAt
         self.machineSelections = machineSelections
         self.conventionOverrides = conventionOverrides
     }
@@ -101,6 +103,7 @@ struct ActiveSessionSnapshot: Codable, Equatable {
         recordedMachineNames = try c.decodeIfPresent([UUID: String].self, forKey: .recordedMachineNames)
         recordedExercises = try c.decodeIfPresent([UUID: Exercise].self, forKey: .recordedExercises)
         correctedSetIDs = try c.decodeIfPresent(Set<UUID>.self, forKey: .correctedSetIDs)
+        lastLoggedAt = try c.decodeIfPresent(Date.self, forKey: .lastLoggedAt)
         machineSelections = try c.decodeIfPresent([Int: Machine.ID?].self,
                                                   forKey: .machineSelections) ?? [:]
     }

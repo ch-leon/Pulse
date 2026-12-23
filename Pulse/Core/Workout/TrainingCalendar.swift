@@ -2,9 +2,10 @@ import Foundation
 
 extension Calendar {
     /// Day and week boundaries for training data: the phone's own time zone, with
-    /// weeks starting on Monday (product decisions). Read it fresh rather than
-    /// keeping a copy, so it follows the phone to a new time zone.
-    static var training: Calendar { .training(in: .current) }
+    /// weeks starting on Monday (product decisions). Fixed until the app restarts.
+    /// Screens hold days as moments, and one held at midnight before a flight west
+    /// falls on the day before in the new zone, so an edit would change the wrong day.
+    static let training = Calendar.training(in: .current)
 
     static func training(in zone: TimeZone) -> Calendar {
         var calendar = Calendar(identifier: .gregorian)

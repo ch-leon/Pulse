@@ -128,7 +128,7 @@ final class FileActiveSessionStore: ActiveSessionPersisting {
                     held.sessionID = recorded.id
                     held.finishingSession = recorded
                 }
-                if held.finishingSession != nil || held.startedAt >= expiresBefore {
+                if held.finishingSession != nil || !held.loggedSets.isEmpty || held.startedAt >= expiresBefore {
                     // A held record may only occupy a vacant active slot.
                     let active = file(for: scope)
                     guard canRestore(), !FileManager.default.fileExists(atPath: active.path) else { continue }

@@ -29,6 +29,9 @@ final class YouModel {
     private(set) var saveError: String?
 
     private var settingsEdits = 0
+    /// Saves run in order, and a reload waits for them so it can't read the value
+    /// they are about to replace.
+    private var lastSave: Task<Void, Never>?
     private let userRepo: any UserRepository
     private let settingsRepo: any SettingsRepository
 
@@ -42,6 +45,7 @@ final class YouModel {
         let edits = settingsEdits
         async let profileTask = userRepo.currentProfile()
         async let statsTask = userRepo.profileSummary()
+        await lastSave?.value
         async let settingsTask = settingsRepo.load()
         // Non-fatal: keep last-known/default values; the screen still renders.
         var failure: Error?
@@ -81,6 +85,14 @@ final class YouModel {
 
     private func persist() async {
         settingsEdits += 1
+        let previous = lastSave
+        let settings = settings
+        let save = Task { await previous?.value; await self.save(settings) }
+        lastSave = save
+        await save.value
+    }
+
+    private func save(_ settings: UserSettings) async {
         do {
             try await settingsRepo.save(settings)
             saveError = nil

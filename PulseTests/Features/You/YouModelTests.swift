@@ -102,6 +102,17 @@ final class YouModelTests: XCTestCase {
         XCTAssertFalse(model.settings.autoProgressWeight)
     }
 
+    func testAReloadWaitsForASaveInFlight() async {
+        let repo = SlowSettings()
+        let model = makeModel(settings: repo)
+        await model.load()
+        let change = Task { await model.setAutoProgress(false) }
+        while model.settings.autoProgressWeight { await Task.yield() }
+        await model.load()
+        await change.value
+        XCTAssertFalse(model.settings.autoProgressWeight)
+    }
+
     func testFailedSaveSurfacesErrorWithoutReverting() async {
         let repo = InMemorySettingsRepository(shouldFailSave: true)
         let model = makeModel(settings: repo)
@@ -123,5 +134,8 @@ private final class SlowSettings: SettingsRepository {
         try await Task.sleep(for: .milliseconds(50))
         return value
     }
-    func save(_ settings: UserSettings) async throws { saved = settings }
+    func save(_ settings: UserSettings) async throws {
+        try await Task.sleep(for: .milliseconds(50))
+        saved = settings
+    }
 }
