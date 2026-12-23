@@ -10,6 +10,8 @@ protocol WorkoutHealthSessionControlling: AnyObject {
     /// Fired on the main actor whenever a fresh heart-rate / calorie reading
     /// lands during a running session.
     var onMetrics: ((WorkoutHealthMetrics) -> Void)? { get set }
+    /// Fired when a recording starts, is saved or is lost, with the whole list.
+    var onRecordings: ((WatchRecordings) -> Void)? { get set }
     /// Begin an `HKWorkoutSession` unless one is already starting or running
     /// (idempotent — `WatchSessionModel` calls this on every active snapshot).
     func startIfNeeded()
@@ -39,7 +41,12 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
     private var phase: Phase = .idle
     private var metrics = WorkoutHealthMetrics()
 
+    private var recordings = WatchRecordings.load() {
+        didSet { recordings.store(); onRecordings?(recordings) }
+    }
+
     var onMetrics: ((WorkoutHealthMetrics) -> Void)?
+    var onRecordings: ((WatchRecordings) -> Void)?
 
     func startIfNeeded() {
         guard phase == .idle, HKHealthStore.isHealthDataAvailable() else { return }
@@ -76,6 +83,10 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
             try await builder.beginCollection(at: startDate)
             self.session = session
             self.builder = builder
+            // Without permission to save, collecting works but nothing reaches Health.
+            if store.authorizationStatus(for: .workoutType()) == .sharingAuthorized {
+                recordings.began(at: startDate)
+            }
             if phase == .ending {              // ended while still starting
                 await finish()
             } else {
@@ -108,7 +119,9 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
         do {
             try await builder?.endCollection(at: Date())
             _ = try await builder?.finishWorkout()
+            recordings.saved(at: Date())
         } catch {
+            recordings.discardUnsaved()
             print("[PulseWatch] HealthKit workout save failed (ignored): \(error)")
         }
         reset()
@@ -164,6 +177,7 @@ extension WatchHealthKitSessionController: HKWorkoutSessionDelegate {
         Task { @MainActor in
             print("[PulseWatch] HealthKit session failed (ignored): \(error)")
             self.builder?.discardWorkout()
+            self.recordings.discardUnsaved()
             self.reset()
         }
     }

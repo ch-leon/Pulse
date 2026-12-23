@@ -24,9 +24,11 @@ final class WCSessionWorkoutSyncChannel: NSObject, WorkoutSyncChannel, WCSession
     /// transition). Main-thread confined: `send` is called from the
     /// `@MainActor` bridge and the delegate callback hops to main.
     private var lastSnapshot: WorkoutSyncSnapshot?
+    private let defaults: UserDefaults
 
     init(session: WCSession = .default) {
         self.transport = session
+        self.defaults = .standard
         super.init()
         guard WCSession.isSupported() else { return }
         session.delegate = self
@@ -35,8 +37,9 @@ final class WCSessionWorkoutSyncChannel: NSObject, WorkoutSyncChannel, WCSession
 
     /// Test seam: inject a mock transport. No real `WCSession` is touched, so
     /// tests stay inert (no activation, no cross-process pushes).
-    init(transport: PhoneSyncTransport) {
+    init(transport: PhoneSyncTransport, defaults: UserDefaults = .standard) {
         self.transport = transport
+        self.defaults = defaults
         super.init()
     }
 
@@ -72,7 +75,16 @@ final class WCSessionWorkoutSyncChannel: NSObject, WorkoutSyncChannel, WCSession
         try? transport.updateApplicationContext(["state": data])
     }
 
+    /// Keep the watch's list of recorded workouts, for when this one is saved.
+    func receive(context: [String: Any]) {
+        WatchRecordings(context: context)?.store(in: defaults)
+    }
+
     // MARK: WCSessionDelegate
+    func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
+        receive(context: context)
+    }
+
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         guard let data = message["command"] as? Data,
               let command = try? JSONDecoder().decode(WorkoutCommand.self, from: data) else { return }
@@ -80,6 +92,7 @@ final class WCSessionWorkoutSyncChannel: NSObject, WorkoutSyncChannel, WCSession
     }
 
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
+        if state == .activated { receive(context: session.receivedApplicationContext) }
         activationCompleted(state)
     }
 

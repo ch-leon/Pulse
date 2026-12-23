@@ -31,6 +31,7 @@ final class WatchSessionModel {
         health?.onMetrics = { [weak self] metrics in
             self?.metrics = metrics
         }
+        health?.onRecordings = { [channel] in channel.send(recordings: $0) }
     }
 
     /// Apply an inbound snapshot (last-write-wins) and reschedule the rest cues
