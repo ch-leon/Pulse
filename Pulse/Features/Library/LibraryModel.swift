@@ -5,7 +5,7 @@ enum LibraryLoadState: Equatable { case loading, loaded, error }
 
 @MainActor
 @Observable
-final class LibraryModel {
+final class LibraryModel: FolderDeleting {
     var selectedFilter: LibraryFilter = .all
     private(set) var loadState: LibraryLoadState = .loading
     private(set) var folders: [LibraryFolder] = []
@@ -16,10 +16,7 @@ final class LibraryModel {
     /// The catalog as loaded, before projection — the exercise editor needs real
     /// `Exercise` values to warn about a duplicate name.
     private(set) var catalogExercises: [Exercise] = []
-    private(set) var pendingDelete: PendingFolderDelete?
-    /// Builders' save lifecycle: a failed folder delete surfaces a one-line
-    /// error instead of silently doing nothing (BAK-228).
-    private(set) var saveState: SaveState = .idle
+    let deletion: FolderDeletion
     var isCreateSheetPresented = false
 
     private let folderRepo: any FolderRepository
@@ -34,6 +31,7 @@ final class LibraryModel {
          exerciseRepo: any ExerciseRepository,
          prRepo: any PRRepository) {
         self.folderRepo = folders
+        self.deletion = FolderDeletion(folders: folders)
         self.sessionRepo = sessionRepo
         self.workoutRepo = workoutRepo
         self.exerciseRepo = exerciseRepo
@@ -93,38 +91,6 @@ final class LibraryModel {
     func select(_ filter: LibraryFilter) { selectedFilter = filter }
     func presentCreate() { isCreateSheetPresented = true }
     func dismissCreate() { isCreateSheetPresented = false }
-
-    func requestDelete(_ folder: LibraryFolder) async {
-        let count = (try? await folderRepo.contents(of: folder.id)).map {
-            $0.folders.count + $0.workouts.count + $0.programs.count
-        } ?? 0
-        if count == 0 {
-            await performDelete(folder.id)
-        } else {
-            pendingDelete = PendingFolderDelete(folder: folder, itemCount: count)
-        }
-    }
-
-    func confirmDelete() async {
-        guard let pending = pendingDelete else { return }
-        pendingDelete = nil
-        await performDelete(pending.folder.id)
-    }
-
-    func cancelDelete() { pendingDelete = nil }
-
-    /// Deletes and reloads; a failure (network blip, FK-restricted subtree with
-    /// logged history) surfaces as `saveState.error` instead of silence (BAK-228).
-    private func performDelete(_ id: Folder.ID) async {
-        saveState = .saving
-        do {
-            try await folderRepo.deleteFolder(id: id)
-            saveState = .saved
-            await load()
-        } catch {
-            saveState = .error("Couldn't delete the folder. Try again.")
-        }
-    }
 
     // MARK: - Projections
 
