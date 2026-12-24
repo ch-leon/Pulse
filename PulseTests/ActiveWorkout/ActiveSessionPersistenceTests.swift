@@ -110,10 +110,10 @@ final class ActiveSessionPersistenceTests: XCTestCase {
         let first = make(failing)
         first.startWorkout(ActiveWorkoutSample.workout)
         first.beginSets()
-        first.logSet(reps: 8, weight: 42)
-        first.finishEarly()
         let end = first.startedAt.addingTimeInterval(60)
-        await first.finishAndSave(now: end, countShortenedSession: true)
+        first.logSet(reps: 8, weight: 42, now: end)
+        first.finishEarly()
+        await first.finishAndSave(now: end.addingTimeInterval(600), countShortenedSession: true)
         let snapshot = try XCTUnwrap(store.load())
         let expected = try XCTUnwrap(snapshot.finishingSession)
         XCTAssertEqual(expected.endedAt, end)
@@ -209,6 +209,53 @@ final class ActiveSessionPersistenceTests: XCTestCase {
         await reloaded.recoverHeldReceipts(expiresBefore: .distantPast, canRestore: { false }) { _ in
             XCTFail("Accepted receipt was retained"); return .accepted
         }
+    }
+
+    func testAnOldHeldReceiptWithLoggedSetsIsOfferedAgain() async throws {
+        let dir = tempDir(), owner = UUID()
+        let store = FileActiveSessionStore(directory: dir, account: { owner })
+        var legacy = loggedSnapshot()
+        legacy.phase = .summary
+        legacy.sessionID = nil
+        legacy.ownerID = owner
+        store.save(legacy)
+        model(store: store).startWorkout(ActiveWorkoutSample.workout)   // sets the receipt aside
+        store.clear()
+        await store.recoverHeldReceipts(expiresBefore: .distantFuture, canRestore: { true }) { _ in .resumable }
+        XCTAssertEqual(store.load()?.loggedSets, legacy.loggedSets)
+    }
+
+    func testAWorkoutEndsAtItsLastSet() async throws {
+        let store = FileActiveSessionStore(directory: tempDir()), writer = MockSessionWriter()
+        let first = model(store: store)
+        first.startWorkout(ActiveWorkoutSample.workout)
+        first.beginSets()
+        let lastSet = first.startedAt.addingTimeInterval(1_800)
+        first.logSet(reps: 8, weight: 60, now: lastSet)
+
+        // Resumed and finished days later, from the recovery copy.
+        let resumed = ActiveWorkoutModel(exerciseRepo: MockSwapAlternativesRepository(),
+                                         historyRepo: MockHistoryRepository(), sessionWriter: writer, store: store)
+        resumed.restore(from: try XCTUnwrap(store.load()))
+        resumed.finishEarly()
+        XCTAssertEqual(resumed.summary.elapsedMinutes, 30)
+        await resumed.finishAndSave(now: lastSet.addingTimeInterval(5 * 86_400))
+        let ended = try XCTUnwrap(writer.saved.first?.endedAt)
+        XCTAssertEqual(ended.timeIntervalSince(lastSet), 0, accuracy: 0.01)
+    }
+
+    func testAnOlderCopyWithoutASetTimeIsNotSavedAsWeeksLong() async throws {
+        let writer = MockSessionWriter()
+        let resumed = ActiveWorkoutModel(exerciseRepo: MockSwapAlternativesRepository(),
+                                         historyRepo: MockHistoryRepository(), sessionWriter: writer)
+        var old = loggedSnapshot()
+        old.lastLoggedAt = nil
+        old.startedAt = .now.addingTimeInterval(-21 * 86_400)
+        resumed.restore(from: old)
+        resumed.finishEarly()
+        await resumed.finishAndSave()
+        let saved = try XCTUnwrap(writer.saved.first)
+        XCTAssertEqual(try XCTUnwrap(saved.endedAt).timeIntervalSince(old.startedAt), 7_200, accuracy: 0.01)
     }
 
     func testOfflineAcceptanceRemovesEditableSnapshot() async {

@@ -38,17 +38,13 @@ final class StatsRepositoryTests: XCTestCase {
 
     func testCurrentStreakMatchesAnalytics() async throws {
         // `currentStreak()` must return exactly what `WorkoutAnalytics.streak`
-        // computes from the store's schedule + completed days. (Asserting a fixed
-        // value like ">= 1" is wrong: the sample streak depends on what weekday
-        // "today" is — a scheduled training day with no session logged today
-        // correctly yields 0 — so we verify delegation, not a magic number.)
+        // computes from the store's schedule + sessions. (Asserting a fixed value
+        // is wrong: the sample streak depends on what weekday "today" is, so we
+        // verify delegation, not a magic number.)
         let store = MockStore()
         let streak = try await InMemoryStatsRepository(store: store).currentStreak()
-        let completedDays = Set(store.sessions
-            .filter { $0.endedAt != nil }
-            .map { SampleData.calendar.startOfDay(for: $0.startedAt) })
-        let expected = WorkoutAnalytics.streak(plan: store.schedule,
-                                               completedDays: completedDays,
+        let expected = WorkoutAnalytics.streak(entries: store.schedule, workouts: store.allWorkouts,
+                                               cycle: nil, sessions: store.sessions,
                                                asOf: Date(), calendar: SampleData.calendar)
         XCTAssertEqual(streak, expected)
     }

@@ -113,7 +113,7 @@ extension WorkoutSyncTests {
         XCTAssertEqual(suggested.weight, 62.5, accuracy: 0.001)   // 60 + 2.5 bump
 
         let previousTarget = m.watchTargetID
-        m.skipSet()                                   // → step 2; suggestion cleared
+        m.jump(toExerciseIndex: 1)                    // history not loaded; suggestion cleared
         let snap = WorkoutSyncSnapshotBuilder.make(from: m, soundOnRestEnd: true)
         XCTAssertNil(snap.targetWeight)
         XCTAssertEqual(snap.targetReady, false)
@@ -125,6 +125,26 @@ extension WorkoutSyncTests {
         XCTAssertEqual(m.loggedSets.count, loggedCount)
         WorkoutCommandApplier.apply(.confirmSet(m.watchTargetID), to: m)
         XCTAssertEqual(m.loggedSets.count, loggedCount + 1)
+    }
+
+    // The next set of a loaded exercise is ready on the wrist at once, with its own
+    // target, and a confirmation of the previous set's target is still refused.
+    func testNextSetOfALoadedExerciseIsReadyWithItsOwnTarget() async {
+        let m = ActiveWorkoutModel(exerciseRepo: MockSwapAlternativesRepository(),
+                                   historyRepo: MetTargetHistoryRepository(),
+                                   sessionWriter: MockSessionWriter(),
+                                   autoProgress: true)
+        m.startWorkout(ActiveWorkoutSample.workout); m.beginSets()
+        m.skipSet()
+        await m.awaitSuggestion()
+        let previousTarget = m.watchTargetID
+        m.skipSet()
+        let snap = WorkoutSyncSnapshotBuilder.make(from: m, soundOnRestEnd: true)
+        XCTAssertEqual(snap.targetReady, true)
+        XCTAssertEqual(snap.targetReps, 10)
+        XCTAssertEqual(snap.targetID, m.watchTargetID)
+        WorkoutCommandApplier.apply(.confirmSet(previousTarget), to: m)
+        XCTAssertTrue(m.loggedSets.isEmpty)
     }
 
     // AC3: a not-started model projects the idle snapshot (join-only).

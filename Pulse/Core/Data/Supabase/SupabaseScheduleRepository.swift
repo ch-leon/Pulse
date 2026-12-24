@@ -7,17 +7,10 @@ import Supabase
 struct SupabaseScheduleRepository: ScheduleRepository {
     let client: SupabaseClient
 
-    /// Postgres `date` is tz-naive — the shared timestamptz decoder can't parse it,
-    /// so plan-entry dates are decoded as strings and converted here. The local
-    /// time zone is used so a day stored as "2026-06-04" round-trips to the same
-    /// local calendar day the user scheduled (and lines up with `cal.startOfDay`).
-    static let dateFmt: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
+    /// Postgres `date` has no time zone and the shared timestamptz decoder can't
+    /// parse it, so entries are read as text ("2026-06-04") and converted here. The
+    /// phone's own calendar keeps each one on the day the user scheduled.
+    private var cal: Calendar { .training }
 
     fileprivate struct PlanEntryRow: Decodable {
         let date: String
@@ -54,7 +47,7 @@ struct SupabaseScheduleRepository: ScheduleRepository {
     func plan(for date: Date) async throws -> DayPlan? {
         let rows: [PlanEntryRow] = try await client
             .from("plan_entries").select("*")
-            .eq("date", value: Self.dateFmt.string(from: date)).limit(1)
+            .eq("date", value: cal.dayKey(for: date)).limit(1)
             .execute().value
         return rows.first?.toDayPlan()
     }
@@ -64,7 +57,7 @@ struct SupabaseScheduleRepository: ScheduleRepository {
         // One ranged round-trip instead of a query per calendar day (BAK-213).
         // Rows map back to the caller's dates via the same local "yyyy-MM-dd"
         // string `plan(for:)` filters on, so per-date semantics are identical.
-        let strings = dates.map { Self.dateFmt.string(from: $0) }
+        let strings = dates.map { cal.dayKey(for: $0) }
         let rows: [PlanEntryRow] = try await client
             .from("plan_entries").select("*")
             .gte("date", value: strings.min()!)
@@ -82,22 +75,22 @@ struct SupabaseScheduleRepository: ScheduleRepository {
 
     func upcoming(from date: Date, days: Int) async throws -> [(date: Date, plan: DayPlan)] {
         guard days > 0,
-              let end = SampleData.calendar.date(byAdding: .day, value: days - 1, to: date)
+              let end = cal.date(byAdding: .day, value: days - 1, to: date)
         else { return [] }
         let rows: [PlanEntryRow] = try await client
             .from("plan_entries").select("*")
-            .gte("date", value: Self.dateFmt.string(from: date))
-            .lte("date", value: Self.dateFmt.string(from: end))
+            .gte("date", value: cal.dayKey(for: date))
+            .lte("date", value: cal.dayKey(for: end))
             .order("date")
             .execute().value
         return rows.compactMap { row -> (date: Date, plan: DayPlan)? in
-            guard let day = Self.dateFmt.date(from: row.date), let plan = row.toDayPlan() else { return nil }
+            guard let day = cal.day(fromKey: row.date), let plan = row.toDayPlan() else { return nil }
             return (day, plan)
         }
     }
 
     func setPlan(_ plan: DayPlan?, on date: Date) async throws {
-        let dateString = Self.dateFmt.string(from: date)
+        let dateString = cal.dayKey(for: date)
         guard let plan else {
             try await client.from("plan_entries").delete().eq("date", value: dateString).execute()
             return
@@ -124,8 +117,8 @@ struct SupabaseScheduleRepository: ScheduleRepository {
         let rows: [PlanEntryRow] = try await client.from("plan_entries").select("*").execute().value
         var dict: [Date: DayPlan] = [:]
         for row in rows {
-            guard let day = Self.dateFmt.date(from: row.date), let plan = row.toDayPlan() else { continue }
-            dict[SampleData.calendar.startOfDay(for: day)] = plan
+            guard let day = cal.day(fromKey: row.date), let plan = row.toDayPlan() else { continue }
+            dict[cal.startOfDay(for: day)] = plan
         }
         return dict
     }

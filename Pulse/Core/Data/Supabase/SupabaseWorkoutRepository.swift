@@ -26,8 +26,7 @@ struct SupabaseWorkoutRepository: WorkoutRepository {
     }
 
     func todaysWorkout(on date: Date) async throws -> Workout? {
-        let greg = SampleData.calendar.component(.weekday, from: date) // 1=Sun…7=Sat
-        let appWeekday = ((greg + 5) % 7) + 1                          // Mon→1 … Sun→7
+        let appWeekday = ScheduleResolver.appWeekday(of: date, calendar: .training)
         let rows: [WorkoutRow] = try await client
             .from("workouts").select(Self.graphSelect)
             .contains("weekdays", value: [appWeekday]).limit(1)

@@ -105,7 +105,7 @@ final class RepositoryContainer {
             let history = MockHistoryRepository(tagged: true, store: mockStore)
             sessions = InMemorySessionRepository(store: mockStore, workoutHistory: history)
             schedule = InMemoryScheduleRepository(store: mockStore)
-            stats = InMemoryStatsRepository(store: mockStore)
+            stats = InMemoryStatsRepository(store: mockStore, rollingCycles: rotation)
             prs = InMemoryPRRepository(store: mockStore)
             folders = InMemoryFolderRepository(store: mockStore)
             machines = MockMachineRepository()

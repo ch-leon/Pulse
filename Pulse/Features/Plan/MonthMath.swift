@@ -1,7 +1,7 @@
 import Foundation
 
 /// Pure calendar arithmetic for the Plan month grid. Monday-start week.
-/// Callers pass an explicit `Calendar` (the model uses `Calendar.current`).
+/// Callers pass an explicit `Calendar` (the model uses `Calendar.training`).
 enum MonthMath {
     static func context(for date: Date, calendar: Calendar) -> MonthContext {
         var cal = calendar

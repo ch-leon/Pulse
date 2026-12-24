@@ -65,7 +65,7 @@ final class TodayModel {
          sessions: any SessionRepository,
          user: any UserRepository,
          now: Date? = nil,
-         calendar: Calendar = .current,
+         calendar: Calendar = .training,
          rollingCycles: (any RollingCycleRepository)? = nil,
          bufferedSessions: @escaping () -> [WorkoutSession] = { [] },
          onStartVariant: ((Workout) -> Void)? = nil,

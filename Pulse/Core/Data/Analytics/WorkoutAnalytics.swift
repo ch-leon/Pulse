@@ -3,7 +3,7 @@ import Foundation
 /// The single source of derived workout math. `StatsRepository` and
 /// `PRRepository` call this — no screen or repo reimplements volume / 1RM /
 /// PR / streak. All day-bucketing uses the injected calendar (default
-/// `Calendar.current`, device-local, Monday-start) per product decisions.
+/// `Calendar.training`, device-local, Monday-start) per product decisions.
 enum WorkoutAnalytics {
 
     /// Only working & AMRAP sets count toward volume and PRs.
@@ -50,7 +50,7 @@ enum WorkoutAnalytics {
     /// window). The single home of range→date math; the Stats and PR repos
     /// previously each carried a private copy (BAK-231).
     static func windowStart(_ range: StatRange, now: Date = Date(),
-                            calendar: Calendar = .current) -> Date? {
+                            calendar: Calendar = .training) -> Date? {
         switch range {
         case .d7:   return calendar.date(byAdding: .day, value: -7, to: now)
         case .d30:  return calendar.date(byAdding: .day, value: -30, to: now)
@@ -60,30 +60,70 @@ enum WorkoutAnalytics {
         }
     }
 
-    /// Consecutive honored scheduled days ending at `asOf`. A `.done` day already
-    /// encodes a completed session, so it counts unconditionally; a scheduled
-    /// `.workout` day counts only if a session completed that day (else the streak
-    /// breaks); a `.rest` day is transparent (neither breaks nor extends). Days
-    /// with no plan entry stop the walk.
-    static func streak(plan: [Date: DayPlan],
-                       completedDays: Set<Date>,
-                       asOf: Date,
-                       calendar: Calendar = .current) -> Int {
+    /// Consecutive scheduled training days with a logged workout, ending at `asOf`.
+    /// Each day's plan comes from `ScheduleResolver`, the rule Today uses, so
+    /// dated entries, weekdays and rolling cycles all count. Rest and unplanned
+    /// days neither break nor extend it, and today can't break it until it is over.
+    static func streak(entries: [Date: DayPlan], workouts: [Workout], cycle: RollingCycle?,
+                       sessions: [WorkoutSession], asOf: Date,
+                       calendar: Calendar = .training) -> Int {
+        let logged = Dictionary(grouping: sessions.filter { $0.endedAt != nil && !$0.sets.isEmpty }) {
+            calendar.startOfDay(for: $0.startedAt)
+        }
+        let done = entries.compactMap { day, plan -> Date? in
+            if case .done = plan { return day }
+            return nil
+        }
+        guard let first = (Array(logged.keys) + done).min() else { return 0 }
+        let today = calendar.startOfDay(for: asOf)
         var streak = 0
-        var cursor = calendar.startOfDay(for: asOf)
-        while let entry = plan[cursor] {
-            switch entry {
-            case .rest:
-                break // transparent — neither breaks nor extends
-            case .workout:
-                if completedDays.contains(cursor) { streak += 1 } else { return streak }
-            case .done:
-                streak += 1 // a logged session — counts unconditionally
+        var day = today
+        while day >= first {
+            let trained = logged[day] ?? []
+            // Asked as of that day, a cycle answers with the plan it showed then.
+            // That day's own sessions are enough: which workout was due is irrelevant.
+            switch ScheduleResolver.plan(for: day, entry: entries[day], workouts: workouts,
+                                         calendar: calendar, cycle: cycle, sessions: trained, today: day) {
+            case .done?:
+                streak += 1
+            case .workout?:
+                if !trained.isEmpty { streak += 1 } else if day < today { return streak }
+            case .rest?, nil:
+                break
             }
-            guard let prev = calendar.date(byAdding: .day, value: -1, to: cursor) else { break }
-            cursor = calendar.startOfDay(for: prev)
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
+            day = calendar.startOfDay(for: previous)
         }
         return streak
+    }
+
+    /// Start of the chart bucket holding `date`: its day, week or month.
+    static func bucketStart(for date: Date, range: StatRange, calendar: Calendar = .training) -> Date {
+        switch range {
+        case .d7, .d30:
+            return calendar.startOfDay(for: date)
+        case .m3:
+            return calendar.date(from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date))!
+        case .year, .all:
+            return calendar.date(from: calendar.dateComponents([.year, .month], from: date))!
+        }
+    }
+
+    /// Volume per day, week or month, oldest first. `rangeStart` numbers 3M weeks
+    /// from the start of the window (see `bucketLabel`).
+    static func volumePoints(for sessions: [WorkoutSession], range: StatRange, rangeStart: Date? = nil,
+                             calendar: Calendar = .training) -> [VolumePoint] {
+        var totals: [Date: Double] = [:]
+        for session in sessions {
+            totals[bucketStart(for: session.startedAt, range: range, calendar: calendar), default: 0]
+                += sessionVolume(session)
+        }
+        return totals.map { start, volume in
+            VolumePoint(date: start,
+                        label: bucketLabel(for: start, range: range, rangeStart: rangeStart, calendar: calendar),
+                        volume: volume)
+        }
+        .sorted { $0.date < $1.date }
     }
 
     /// Per-session best estimated 1RM for one exercise, oldest → newest — the
@@ -93,7 +133,7 @@ enum WorkoutAnalytics {
     /// (mirrors the Personal Best card, which also hides for bodyweight).
     static func e1rmPoints(for exerciseID: Exercise.ID,
                            sessions: [WorkoutSession],
-                           calendar: Calendar = .current) -> [E1RMPoint] {
+                           calendar: Calendar = .training) -> [E1RMPoint] {
         sessions.compactMap { session -> E1RMPoint? in
             let sets = session.sets.filter { $0.exerciseID == exerciseID }
             guard let best = bestSet(in: sets) else { return nil }
@@ -110,9 +150,10 @@ enum WorkoutAnalytics {
     /// "d/M" caption for per-session charts. Fixed locale (`en_US_POSIX`) so it
     /// reads identically regardless of device language — the Stats repos'
     /// exercise-history labels use this too (single source of truth).
-    static func dayMonthLabel(for date: Date, calendar: Calendar = .current) -> String {
+    static func dayMonthLabel(for date: Date, calendar: Calendar = .training) -> String {
         let f = DateFormatter()
         f.calendar = calendar
+        f.timeZone = calendar.timeZone
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "d/M"
         return f.string(from: date)
@@ -127,9 +168,10 @@ enum WorkoutAnalytics {
     /// - YR/ALL: "Jan", "Feb" … (month abbreviation)
     static func bucketLabel(for date: Date, range: StatRange,
                             rangeStart: Date? = nil,
-                            calendar: Calendar = .current) -> String {
+                            calendar: Calendar = .training) -> String {
         let fmt = DateFormatter()
         fmt.calendar = calendar
+        fmt.timeZone = calendar.timeZone
         fmt.locale = Locale(identifier: "en_US_POSIX")
         switch range {
         case .d7, .d30:
