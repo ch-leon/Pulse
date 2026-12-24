@@ -4,7 +4,7 @@
 
 Pull requests and pushes to `main` run the iOS build, unit tests and UI tests on GitHub’s standard `macos-26` runner. The workflow selects Xcode 26.5, boots an available iPhone matching its simulator SDK, and uses `Secrets.example.xcconfig` with the mock repositories. Database migration checks run on Ubuntu. [CI workflow](../../.github/workflows/ci.yml)
 
-For a queued test, open the `build-test` job in GitHub Actions. Its requested runner label should be `macos-26`. The workflow pins Xcode through `DEVELOPER_DIR`. When updating the pin, check that the image includes both the Xcode release and its iOS simulator runtime. [GitHub macOS image inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)
+The UI tests are split across three `app-tests` jobs, and `build-test` reports their combined result. Pull requests into `main` that only change documentation skip them. For a queued test, open its `app-tests` job in GitHub Actions. The requested runner label should be `macos-26`. The workflow pins Xcode through `DEVELOPER_DIR`. When updating the pin, check that the image includes both the Xcode release and its iOS simulator runtime. [GitHub macOS image inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)
 
 ## Physical iPhone installs
 
