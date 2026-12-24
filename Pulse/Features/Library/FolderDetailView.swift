@@ -1,72 +1,5 @@
 import SwiftUI
 
-@MainActor
-@Observable
-final class FolderDetailModel {
-    let folderID: UUID
-    let title: String
-    private(set) var loadState: LibraryLoadState = .loading
-    private(set) var folders: [LibraryFolder] = []
-    private(set) var workouts: [Workout] = []
-    private(set) var programs: [Program] = []
-    private(set) var pendingDelete: PendingFolderDelete?
-    /// Builders' save lifecycle: a failed folder delete surfaces a one-line
-    /// error instead of silently doing nothing (BAK-228).
-    private(set) var saveState: SaveState = .idle
-
-    private let folderRepo: any FolderRepository
-
-    init(folderID: UUID, title: String, folders: any FolderRepository) {
-        self.folderID = folderID
-        self.title = title
-        self.folderRepo = folders
-    }
-
-    func load() async {
-        loadState = .loading
-        do {
-            let c = try await folderRepo.contents(of: folderID)
-            folders = c.folders.map(LibraryModel.project)
-            workouts = c.workouts
-            programs = c.programs
-            loadState = .loaded
-        } catch {
-            folders = []; workouts = []; programs = []
-            loadState = .error
-        }
-    }
-
-    func requestDelete(_ folder: LibraryFolder) async {
-        let count = (try? await folderRepo.contents(of: folder.id)).map {
-            $0.folders.count + $0.workouts.count + $0.programs.count
-        } ?? 0
-        if count == 0 {
-            await performDelete(folder.id)
-        } else {
-            pendingDelete = PendingFolderDelete(folder: folder, itemCount: count)
-        }
-    }
-
-    func confirmDelete() async {
-        guard let pending = pendingDelete else { return }
-        pendingDelete = nil
-        await performDelete(pending.folder.id)
-    }
-
-    func cancelDelete() { pendingDelete = nil }
-
-    private func performDelete(_ id: Folder.ID) async {
-        saveState = .saving
-        do {
-            try await folderRepo.deleteFolder(id: id)
-            saveState = .saved
-            await load()
-        } catch {
-            saveState = .error("Couldn't delete the folder. Try again.")
-        }
-    }
-}
-
 struct FolderDetailView: View {
     @State private var model: FolderDetailModel
     let refreshID: Int
@@ -143,13 +76,7 @@ struct FolderDetailView: View {
         .background(theme.bg.ignoresSafeArea())
         .task { await model.load() }
         .onChange(of: refreshID) { _, _ in Task { await model.load() } }
-        .alert("Delete folder?", isPresented: Binding(
-            get: { model.pendingDelete != nil }, set: { if !$0 { model.cancelDelete() } })) {
-            Button("Cancel", role: .cancel) { model.cancelDelete() }
-            Button("Delete", role: .destructive) { Task { await model.confirmDelete() } }
-        } message: {
-            Text(deleteMessage(model.pendingDelete))
-        }
+        .folderDeleteAlert(model)
         .accessibilityIdentifier("folderDetail.\(model.folderID)")
     }
 }

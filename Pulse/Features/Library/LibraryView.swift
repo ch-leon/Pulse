@@ -101,13 +101,7 @@ struct LibraryView: View {
                               onDone: { moving = nil; refreshID += 1; Task { await model.load() } })
                 .presentationDetents([.medium, .large]).environment(theme)
         }
-        .alert("Delete folder?", isPresented: Binding(
-            get: { model.pendingDelete != nil }, set: { if !$0 { model.cancelDelete() } })) {
-            Button("Cancel", role: .cancel) { model.cancelDelete() }
-            Button("Delete", role: .destructive) { Task { await model.confirmDelete() } }
-        } message: {
-            Text(deleteMessage(model.pendingDelete))
-        }
+        .folderDeleteAlert(model)
     }
 
     private func topBar(_ model: LibraryModel) -> some View {
