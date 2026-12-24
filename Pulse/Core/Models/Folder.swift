@@ -37,3 +37,37 @@ struct FolderContents: Equatable {
 
     var isEmpty: Bool { folders.isEmpty && workouts.isEmpty && programs.isEmpty }
 }
+
+/// Everything that goes when a folder is deleted, at any depth. A program takes its
+/// workouts with it wherever they are filed, so some can sit outside the folder.
+struct FolderDeletionCount: Equatable {
+    /// Folders inside the one being deleted, not counting itself.
+    let folders: Int
+    let programs: Int
+    let workouts: Int
+    /// The part of `workouts` that is filed outside the folder.
+    let workoutsElsewhere: Int
+
+    var total: Int { folders + programs + workouts }
+
+    init(deleting root: Folder.ID,
+         folders: [(id: Folder.ID, parent: Folder.ID?)],
+         programs: [(id: Program.ID, folder: Folder.ID?)],
+         workouts: [(program: Program.ID, folder: Folder.ID?)]) {
+        let children = Dictionary(grouping: folders, by: \.parent)
+        var doomed: Set<Folder.ID> = [root]
+        var frontier = [root]
+        while let current = frontier.popLast() {
+            for child in children[current] ?? [] where doomed.insert(child.id).inserted {
+                frontier.append(child.id)
+            }
+        }
+        func isInside(_ folder: Folder.ID?) -> Bool { folder.map(doomed.contains) ?? false }
+        let doomedPrograms = Set(programs.filter { isInside($0.folder) }.map(\.id))
+        let elsewhere = workouts.filter { !isInside($0.folder) && doomedPrograms.contains($0.program) }.count
+        self.folders = doomed.count - 1
+        self.programs = doomedPrograms.count
+        self.workouts = workouts.filter { isInside($0.folder) }.count + elsewhere
+        self.workoutsElsewhere = elsewhere
+    }
+}

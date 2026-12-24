@@ -36,6 +36,25 @@ final class LibraryTabTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["folderDetail.title"].waitForExistence(timeout: 5))
     }
 
+    // Issue #109 — the sample folder holds a program whose workouts are filed elsewhere.
+    // The warning names them, and confirming removes the folder.
+    func testDeletingAFolderWarnsAboutItsProgramsWorkouts() {
+        let app = openLibrary()
+        let folder = app.buttons["folder.Push Pull Legs"]
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        folder.press(forDuration: 1.2)
+        let delete = app.buttons["Delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        let alert = app.alerts["Delete folder?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        let warning = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "from its programs kept outside this folder"))
+        XCTAssertTrue(warning.firstMatch.exists)
+        alert.buttons["Delete"].tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: folder)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
+    }
+
     // AC7/AC8 — the Create chooser opens and launches the guided create wizard
     // (BAK-59 — the wizard replaces the old single-screen builder).
     func testCreateChooserRoutesToCreateWizard() {

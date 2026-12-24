@@ -25,6 +25,10 @@ final class FolderDetailModelTests: XCTestCase {
         await model.load()
         store.forceError = true
         await model.requestDelete(LibraryModel.project(child))
+        // The count failed too, so it asks rather than deleting unseen contents.
+        guard let pending = model.pendingDelete else { return XCTFail("Expected a warning") }
+        XCTAssertNil(pending.contents)
+        await model.confirmDelete(pending)
         guard case .error = model.saveState else {
             return XCTFail("Expected saveState.error after a failed delete, got \(model.saveState)")
         }
@@ -41,9 +45,9 @@ final class FolderDetailModelTests: XCTestCase {
         let model = FolderDetailModel(folderID: parent.id, title: "Parent", folders: repo)
         await model.load()
         await model.requestDelete(LibraryModel.project(child))
-        XCTAssertEqual(model.pendingDelete?.itemCount, 1)
+        XCTAssertEqual(model.pendingDelete?.contents?.total, 1)
         XCTAssertTrue(store.folders.contains { $0.id == child.id })
-        await model.confirmDelete()
+        await model.confirmDelete(model.pendingDelete!)
         XCTAssertNil(model.pendingDelete)
         XCTAssertFalse(store.folders.contains { $0.id == child.id })
     }

@@ -226,7 +226,8 @@ extension SessionQueueAndCorrectionTests {
     }
 }
 
-private struct ReplayAuthStorage: AuthLocalStorage {
+/// A signed-in session for tests that check what the live client sends.
+struct ReplayAuthStorage: AuthLocalStorage {
     let data: Data
 
     init() throws {
