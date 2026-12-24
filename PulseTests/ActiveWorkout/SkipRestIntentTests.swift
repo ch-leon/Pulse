@@ -6,6 +6,7 @@ final class SkipRestIntentTests: XCTestCase {
     @MainActor
     override func tearDown() {
         SkipRestIntent.target = nil // static target must not leak across tests
+        SkipRestIntent.clearing = nil
         super.tearDown()
     }
 
@@ -23,6 +24,18 @@ final class SkipRestIntentTests: XCTestCase {
     /// Issue #118: any other kind of intent runs in the widget's process, without a workout.
     func testItRunsInTheAppsProcess() {
         XCTAssertTrue((SkipRestIntent() as Any) is any LiveActivityIntent)
+    }
+
+    /// Skip opened a closed app: iOS may suspend it as soon as the action ends.
+    @MainActor
+    func testPerformWaitsForOldTimersToBeCleared() async throws {
+        var cleared = false
+        SkipRestIntent.clearing = Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            cleared = true
+        }
+        _ = try await SkipRestIntent().perform()
+        XCTAssertTrue(cleared)
     }
 
     @MainActor

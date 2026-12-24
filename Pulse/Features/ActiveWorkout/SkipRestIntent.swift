@@ -22,10 +22,14 @@ struct SkipRestIntent: LiveActivityIntent {
     /// Set by the active controller while a session is live; nil otherwise.
     @MainActor static weak var target: SkipRestTarget?
 
+    /// Clears timers from before iOS closed the app. Skip can be what opened it again.
+    @MainActor static var clearing: Task<Void, Never>?
+
     @MainActor
     func perform() async throws -> some IntentResult {
         // iOS may suspend the app as soon as this returns.
         await Self.target?.afterRest()
+        await Self.clearing?.value
         return .result()
     }
 }

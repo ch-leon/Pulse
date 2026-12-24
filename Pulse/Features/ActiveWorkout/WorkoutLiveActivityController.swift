@@ -119,7 +119,9 @@ final class ActivityKitHandle: LiveActivityHandle {
     /// so nothing else would. Resuming the workout starts a new one.
     static func endLeftovers() {
         let leftovers = Activity<WorkoutActivityAttributes>.activities
-        Task { for activity in leftovers { await activity.end(nil, dismissalPolicy: .immediate) } }
+        SkipRestIntent.clearing = Task {
+            for activity in leftovers { await activity.end(nil, dismissalPolicy: .immediate) }
+        }
     }
 
     func update(_ state: WorkoutActivityAttributes.ContentState) {
