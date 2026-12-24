@@ -191,7 +191,11 @@ struct AppShell: View {
             // Loading Today also saves the widget's days, so a plan changed on another tab
             // reaches it now. Not during a workout, when the phone locks after every set.
             if phase == .background, selectedTab != .today, !session.isActive {
-                Task { await todayModel.load() }
+                let time = BackgroundTime()
+                Task {
+                    await todayModel.load()
+                    time.end()
+                }
             }
         }
         // Starting (or resuming) any workout supersedes the recovered session, so
@@ -391,4 +395,21 @@ struct AppShell: View {
 #Preview {
     AppShell(container: RepositoryContainer(useMock: true))
         .environment(Theme())
+}
+
+/// Keeps the app running for a short while after it leaves the screen. iOS can
+/// otherwise pause it within seconds, and closes an app that holds on for too long.
+@MainActor
+private final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        id = UIApplication.shared.beginBackgroundTask { [weak self] in self?.end() }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
 }
