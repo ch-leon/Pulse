@@ -11,6 +11,9 @@ protocol FolderRepository {
     func moveFolder(id: Folder.ID, toParent newParent: Folder.ID?) async throws
     func moveWorkout(id: Workout.ID, toFolder: Folder.ID?) async throws
     func moveProgram(id: Program.ID, toFolder: Folder.ID?) async throws
-    /// Delete a folder; its sub-folders, workouts, and programs cascade-delete.
+    /// What `deleteFolder` would remove along with the folder.
+    func deletionCount(for id: Folder.ID) async throws -> FolderDeletionCount
+    /// Delete a folder; its sub-folders, workouts, and programs cascade-delete, and
+    /// so do those programs' workouts filed in other folders.
     func deleteFolder(id: Folder.ID) async throws
 }

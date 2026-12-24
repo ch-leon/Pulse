@@ -66,6 +66,17 @@ struct InMemoryFolderRepository: FolderRepository {
         else { store.programFolderID[id] = nil }
     }
 
+    func deletionCount(for id: Folder.ID) async throws -> FolderDeletionCount {
+        try await gate()
+        return FolderDeletionCount(
+            deleting: id,
+            folders: store.folders.map { ($0.id, $0.parentID) },
+            programs: store.programs.map { ($0.id, store.programFolderID[$0.id]) },
+            workouts: store.programs.flatMap { program in
+                program.workouts.map { (program.id, store.workoutFolderID[$0.id]) }
+            })
+    }
+
     func deleteFolder(id: Folder.ID) async throws {
         try await gate()
         let subtree = subtreeIDs(of: id)

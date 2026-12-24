@@ -89,8 +89,39 @@ struct SupabaseFolderRepository: FolderRepository {
             .update(FolderIDUpdate(folderId: toFolder)).eq("id", value: id.uuidString).execute()
     }
 
+    func deletionCount(for id: Folder.ID) async throws -> FolderDeletionCount {
+        struct FolderPlace: Decodable { let id: UUID; let parentFolderId: UUID? }
+        struct ProgramPlace: Decodable { let id: UUID; let folderId: UUID? }
+        struct WorkoutPlace: Decodable { let programId: UUID; let folderId: UUID? }
+        async let folderRows: [FolderPlace] = allRows("folders", "id,parent_folder_id")
+        async let programRows: [ProgramPlace] = allRows("programs", "id,folder_id")
+        async let workoutRows: [WorkoutPlace] = allRows("workouts", "program_id,folder_id")
+        let (folders, programs, workouts) = try await (folderRows, programRows, workoutRows)
+        guard folders.contains(where: { $0.id == id }) else { throw RepositoryError.notFound }
+        return FolderDeletionCount(
+            deleting: id,
+            folders: folders.map { ($0.id, $0.parentFolderId) },
+            programs: programs.map { ($0.id, $0.folderId) },
+            workouts: workouts.map { ($0.programId, $0.folderId) })
+    }
+
     func deleteFolder(id: Folder.ID) async throws {
         try await client.from("folders").delete().eq("id", value: id.uuidString).execute()
+    }
+
+    /// Every row of a table, read in pages. The API caps a single response, and rows
+    /// missing from a count would understate what a delete removes. Each page needs a
+    /// session: without one the client asks anonymously and gets no rows and no error.
+    private func allRows<Row: Decodable & Sendable>(_ table: String, _ columns: String) async throws -> [Row] {
+        let pageSize = 250
+        var rows: [Row] = []
+        while true {
+            _ = try await client.auth.session
+            let page: [Row] = try await client.from(table).select(columns).order("id")
+                .range(from: rows.count, to: rows.count + pageSize - 1).execute().value
+            rows += page
+            if page.count < pageSize { return rows }
+        }
     }
 
     private func allFolders() async throws -> [Folder] {
