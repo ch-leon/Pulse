@@ -37,9 +37,10 @@ struct TodaySnapshotComposer {
 
         // If a cycle is active, its queue depends on the full list. A failed read
         // must not be mistaken for all the selected workouts having been deleted.
-        let allWorkouts: [Workout]
-        if cycle != nil { allWorkouts = try await workouts.fetchWorkouts() }
-        else { allWorkouts = (try? await workouts.fetchWorkouts()) ?? [] }
+        let loaded: [Workout]?
+        if cycle != nil { loaded = try await workouts.fetchWorkouts() }
+        else { loaded = try? await workouts.fetchWorkouts() }
+        let allWorkouts = loaded ?? []
         let workoutName = Dictionary(allWorkouts.map { ($0.id, $0.name) },
                                      uniquingKeysWith: { first, _ in first })
 
@@ -66,9 +67,12 @@ struct TodaySnapshotComposer {
             planExplanation: explanation(for: plan, entry: entry, cycle: cycle,
                                          workouts: allWorkouts, history: history, now: now),
             doneToday: { if case .done? = plan { return true }; return false }(),
-            upcoming: await composeUpcoming(after: now, plan: plan, streak: streak, profile: profile,
-                                            completedCount: completed.count, workoutName: workoutName,
-                                            sessions: history, allWorkouts: allWorkouts, cycle: cycle))
+            dayKey: calendar.dayKey(for: now),
+            // Without the workouts, every later day would look like a rest day.
+            upcoming: loaded == nil ? [] : await composeUpcoming(
+                after: now, plan: plan, streak: streak, profile: profile,
+                completedCount: completed.count, workoutName: workoutName,
+                sessions: history, allWorkouts: allWorkouts, cycle: cycle))
     }
 
     // MARK: - The days after today

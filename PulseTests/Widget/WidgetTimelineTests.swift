@@ -59,6 +59,17 @@ final class WidgetTimelineTests: XCTestCase {
         XCTAssertTrue(shown.hasValidWeek)
     }
 
+    /// Saved at 21:30 in Los Angeles, read at 09:00 the next day in New York.
+    func testAFlightEastStillMovesToTheNextDay() {
+        let west = Calendar.training(in: TimeZone(identifier: "America/Los_Angeles")!)
+        let east = Calendar.training(in: TimeZone(identifier: "America/New_York")!)
+        var snapshot = saved()
+        snapshot.generatedAt = west.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 21, minute: 30))!
+        snapshot.dayKey = "2026-12-24"
+        let landed = east.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 9))!
+        XCTAssertEqual(snapshot.showing(on: landed, calendar: east).todayWorkoutName, "Legs")
+    }
+
     /// Saved by a build that didn't keep later days.
     func testAnOlderSnapshotIsStillReadAndGoesOutOfDateAtMidnight() throws {
         var old = saved()

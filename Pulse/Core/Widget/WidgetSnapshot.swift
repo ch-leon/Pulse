@@ -31,14 +31,16 @@ struct WidgetSnapshot: Codable, Equatable {
     var week: [WeekCellSnapshot]        // exactly 7 when valid
     var streak: Int
     var startRoute: String              // deep link the widget taps into
-    /// The days after `generatedAt`. Optional because older builds didn't save it.
+    /// The day this was saved for, as "2026-12-24", so a flight east can't make it look
+    /// like the next one. Older builds saved neither this nor the days after it.
+    var dayKey: String?
     var upcoming: [WidgetDay]?
     /// Past the last saved day. Only ever set on a copy to show, so it isn't saved.
     var isOutOfDate = false
 
     private enum CodingKeys: String, CodingKey {
         case palette, generatedAt, programLabel, dayLabel, todayWorkoutName, exerciseCount,
-             week, streak, startRoute, upcoming
+             week, streak, startRoute, dayKey, upcoming
     }
 
     /// Completed days this week.
@@ -60,7 +62,7 @@ struct WidgetSnapshot: Codable, Equatable {
     /// or nothing about training, opening Today rather than starting a workout.
     func showing(on date: Date, calendar: Calendar) -> WidgetSnapshot {
         let key = calendar.dayKey(for: date)
-        guard key != calendar.dayKey(for: generatedAt) else { return self }
+        guard key != (dayKey ?? calendar.dayKey(for: generatedAt)) else { return self }
         let day = upcoming?.first { $0.key == key }
         var copy = self
         copy.upcoming = nil

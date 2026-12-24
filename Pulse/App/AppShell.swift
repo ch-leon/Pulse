@@ -188,6 +188,11 @@ struct AppShell: View {
                     await recoverActiveSession()
                 }
             }
+            // Loading Today also saves the widget's days, so a plan changed on another tab
+            // reaches it now. Not during a workout, when the phone locks after every set.
+            if phase == .background, selectedTab != .today, !session.isActive {
+                Task { await todayModel.load() }
+            }
         }
         // Starting (or resuming) any workout supersedes the recovered session, so
         // drop the resume prompt once a session is running — otherwise finishing

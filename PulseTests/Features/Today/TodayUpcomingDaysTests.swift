@@ -10,11 +10,12 @@ final class TodayUpcomingDaysTests: XCTestCase {
     private let monday = SampleData.calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 9))!
 
     private func compose(on now: Date, cycle: RollingCycle? = nil,
-                         schedule: (any ScheduleRepository)? = nil) async throws -> TodaySnapshot {
+                         schedule: (any ScheduleRepository)? = nil,
+                         workouts: (any WorkoutRepository)? = nil) async throws -> TodaySnapshot {
         let cycles = InMemoryRollingCycleRepository()
         cycles.cycle = cycle
         return try await TodaySnapshotComposer(
-            programs: InMemoryProgramRepository(store: store), workouts: InMemoryWorkoutRepository(store: store),
+            programs: InMemoryProgramRepository(store: store), workouts: workouts ?? InMemoryWorkoutRepository(store: store),
             stats: InMemoryStatsRepository(store: store, rollingCycles: cycles),
             schedule: schedule ?? InMemoryScheduleRepository(store: store),
             sessions: InMemorySessionRepository(store: store), user: InMemoryUserRepository(),
@@ -45,6 +46,7 @@ final class TodayUpcomingDaysTests: XCTestCase {
         let lastWeek = calendar.date(byAdding: .day, value: -5, to: monday)!   // Wednesday
         store.sessions = [logged(workouts[1], on: lastWeek)]
         let saved = try await compose(on: monday)
+        XCTAssertEqual(saved.dayKey, "2026-12-21")
         XCTAssertEqual(saved.upcoming.map(\.dayKey), ["2026-12-22", "2026-12-23", "2026-12-24",
                                                       "2026-12-25", "2026-12-26", "2026-12-27"])
         XCTAssertEqual(saved.upcoming.map { $0.card?.name }, [nil, workouts[1].name, nil, nil, nil, nil])
@@ -92,6 +94,20 @@ final class TodayUpcomingDaysTests: XCTestCase {
         XCTAssertEqual(saved.today?.name, SampleData.pushWorkout.name)
         XCTAssertEqual(saved.upcoming, [])
     }
+
+    func testUnreadableWorkoutsAreNotSavedAsRestDays() async throws {
+        _ = plainWeek()
+        let saved = try await compose(on: monday, workouts: NoWorkouts())
+        XCTAssertEqual(saved.upcoming, [])
+    }
+}
+
+private struct NoWorkouts: WorkoutRepository {
+    func fetchWorkouts() async throws -> [Workout] { throw URLError(.timedOut) }
+    func fetchWorkout(id: Workout.ID) async throws -> Workout? { nil }
+    func todaysWorkout(on date: Date) async throws -> Workout? { nil }
+    func saveWorkout(_ workout: Workout) async throws -> Workout { workout }
+    func deleteWorkout(id: Workout.ID) async throws {}
 }
 
 /// Answers for single days but fails when asked for several at once.

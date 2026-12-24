@@ -24,6 +24,25 @@ final class WidgetSnapshotWriterTests: XCTestCase {
         XCTAssertEqual(reloads, 1)
     }
 
+    /// Issue #119: the widget moves to these days without the app being opened.
+    func testSavesTheDayAndTheOnesAfterIt() {
+        let store = makeStore()
+        var today = TodaySnapshot.sample
+        today.dayKey = "2026-12-24"
+        today.upcoming = [
+            UpcomingDay(dayKey: "2026-12-25", card: today.today, week: today.week, streak: 3),
+            UpcomingDay(dayKey: "2026-12-26", card: nil, week: today.week, streak: 0),
+        ]
+        WidgetSnapshotWriter(store: store, reload: {}).update(from: today, palette: .coastal)
+        let s = store.read()
+        XCTAssertEqual(s.dayKey, "2026-12-24")
+        XCTAssertEqual(s.upcoming, [
+            WidgetDay(key: "2026-12-25", programLabel: "PPL", dayLabel: "Day 23", workoutName: "Chest & Tris",
+                      exerciseCount: 7, week: s.week, streak: 3),
+            WidgetDay(key: "2026-12-26", week: s.week, streak: 0),
+        ])
+    }
+
     func testMapsRestDaySnapshotToTodayRoute() {
         let store = makeStore()
         let writer = WidgetSnapshotWriter(store: store, reload: {})

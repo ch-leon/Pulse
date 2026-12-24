@@ -78,6 +78,7 @@ struct TodaySnapshot: Equatable {
     var cycle: RollingCycle? = nil
     var planExplanation: String? = nil
     var doneToday = false
+    var dayKey: String? = nil      // "2026-12-24"
     var upcoming: [UpcomingDay] = []
 }
 

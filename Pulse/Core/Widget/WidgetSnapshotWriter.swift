@@ -41,6 +41,7 @@ struct WidgetSnapshotWriter {
             week: cells(today.week),
             streak: today.streak,
             startRoute: (card == nil ? WidgetDeepLink.today : .startToday).url.absoluteString,
+            dayKey: today.dayKey,
             upcoming: today.upcoming.map {
                 WidgetDay(key: $0.dayKey, programLabel: $0.card?.programLabel, dayLabel: $0.card?.dayLabel,
                           workoutName: $0.card?.name, exerciseCount: $0.card?.exerciseCount,
