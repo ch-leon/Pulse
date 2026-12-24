@@ -208,3 +208,9 @@ on `main`; no work lost.
 [PR 135](https://github.com/ch-leon/Pulse/pull/135) closes #109. High risk, because it touches the data layer. Merged with Leon's approval after the second reviewer held the first version and passed the fix. #140 covers the same login problem elsewhere. [Verification](runs/20261224-folder-delete/verification.md) · [Deep review](runs/20261224-folder-delete/deep-review-report.md)
 
 **Revert:** `git revert c9cec627e891da09fd56707d21314406e793fc33`
+
+## 2026-12-24 — MERGED — Run UI tests in three groups (PR #136)
+
+[PR 136](https://github.com/ch-leon/Pulse/pull/136) closes #92. High risk, because it changes the build workflow. Merged with Leon's approval after two independent reviews. Builds take about 24 minutes instead of about 48, but need three Macs, so they are more exposed when GitHub is short of them. [Verification](runs/20261224-faster-ci/verification.md) · [Deep review](runs/20261224-faster-ci/deep-review-report.md)
+
+**Revert:** `git revert 8cd9ec5ecc155c8ec1e90689824a3d428d9f3bca`
