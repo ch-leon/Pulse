@@ -14,7 +14,7 @@ import XCTest
 final class TodayTimezoneTests: XCTestCase {
 
     /// A schedule keyed by the local calendar day in a *fixed* zone — like
-    /// `SupabaseScheduleRepository.dateFmt` (`TimeZone.current`) on the live path.
+    /// `SupabaseScheduleRepository`'s day keys (`Calendar.training`) on the live path.
     private final class LocalDayScheduleStub: ScheduleRepository {
         private let fmt: DateFormatter
         private var plans: [String: DayPlan] = [:]

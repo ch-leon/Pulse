@@ -888,17 +888,20 @@ final class ActiveWorkoutModelTests: XCTestCase {
         return m
     }
 
-    // The previous step's suggestion is cleared SYNCHRONOUSLY on step advance —
+    // The previous step's suggestion is replaced SYNCHRONOUSLY on step advance —
     // WatchSyncBridge.sync() runs synchronously inside the stepIdx onChange, so
     // any suggestion still present there would be sent (and could be persisted
-    // by a watch "Log set") as the NEW step's target.
-    func testStepAdvanceClearsSuggestionSynchronously() async {
+    // by a watch "Log set") as the NEW step's target. The exercise's history is
+    // already loaded, so the new step has its own target at once; the tests below
+    // cover a step whose history is still loading.
+    func testStepAdvanceReplacesSuggestionSynchronously() async {
         let m = metTargetModel()
-        m.skipSet()                       // warmup → step 1 (working)
+        m.skipSet()                       // warmup → step 1 (12 reps)
         await m.awaitSuggestion()
-        XCTAssertNotNil(m.currentSuggestion)
-        m.skipSet()                       // → step 2
-        XCTAssertNil(m.currentSuggestion) // cleared before any async reload lands
+        XCTAssertEqual(m.currentSuggestion?.reps, 12)
+        m.skipSet()                       // → step 2 (10 reps)
+        XCTAssertEqual(m.currentSuggestion?.reps, 10)
+        XCTAssertTrue(m.targetLoaded)
     }
 
     func testJumpClearsSuggestionSynchronously() async {

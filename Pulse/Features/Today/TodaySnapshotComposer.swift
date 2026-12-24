@@ -16,7 +16,7 @@ struct TodaySnapshotComposer {
     /// The single shared Monday-first calendar, so `schedule.plan(for:)` lookups
     /// land on the same `startOfDay` keys the repositories key their data by
     /// (avoids day-boundary drift between independent calendar copies).
-    var calendar: Calendar = SampleData.calendar
+    var calendar: Calendar = .training
     var rollingCycles: (any RollingCycleRepository)?
     var bufferedSessions: () -> [WorkoutSession] = { [] }
 
@@ -191,6 +191,7 @@ struct TodaySnapshotComposer {
         let f = DateFormatter()
         f.calendar = calendar
         f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = calendar.timeZone   // the same day as the plan below it
         f.dateFormat = "EEE · MMM d"
         return f.string(from: now).uppercased()
     }

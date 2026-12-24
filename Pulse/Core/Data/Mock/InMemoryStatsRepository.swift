@@ -3,7 +3,8 @@ import Foundation
 @MainActor
 struct InMemoryStatsRepository: StatsRepository {
     let store: MockStore
-    private var cal: Calendar { SampleData.calendar }
+    var rollingCycles: (any RollingCycleRepository)? = nil
+    var cal: Calendar = SampleData.calendar
 
     private func sessionsInRange(_ range: StatRange) -> [WorkoutSession] {
         // Range→date math lives in WorkoutAnalytics (BAK-231).
@@ -11,37 +12,12 @@ struct InMemoryStatsRepository: StatsRepository {
         return store.sessions.filter { $0.startedAt > start }
     }
 
-    /// The bucket-start date for a session in this range (day / ISO-week / month
-    /// start). The axis *label* is derived from this key via
-    /// `WorkoutAnalytics.bucketLabel`, so fixed-locale formatting lives in one place.
-    private func bucketKey(_ date: Date, _ range: StatRange) -> Date {
-        switch range {
-        case .d7, .d30:
-            return cal.startOfDay(for: date)
-        case .m3:
-            let comps = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
-            return cal.date(from: comps)!
-        case .year, .all:
-            let comps = cal.dateComponents([.year, .month], from: date)
-            return cal.date(from: comps)!
-        }
-    }
-
     func volumeSeries(range: StatRange) async throws -> [VolumePoint] {
         try await store.gate()
         // Anchor 3M week labels to the window start so they read "W1, W2, …".
-        let rangeStart = WorkoutAnalytics.windowStart(range, calendar: cal)
-        var totals: [Date: Double] = [:]
-        for session in sessionsInRange(range) {
-            totals[bucketKey(session.startedAt, range), default: 0] += WorkoutAnalytics.sessionVolume(session)
-        }
-        return totals.map { key, volume in
-            VolumePoint(date: key,
-                        label: WorkoutAnalytics.bucketLabel(for: key, range: range,
-                                                            rangeStart: rangeStart, calendar: cal),
-                        volume: volume)
-        }
-        .sorted { $0.date < $1.date }
+        return WorkoutAnalytics.volumePoints(for: sessionsInRange(range), range: range,
+                                             rangeStart: WorkoutAnalytics.windowStart(range, calendar: cal),
+                                             calendar: cal)
     }
 
     func summary(range: StatRange) async throws -> StatsSummary {
@@ -76,12 +52,10 @@ struct InMemoryStatsRepository: StatsRepository {
 
     func currentStreak(asOf now: Date) async throws -> Int {
         try await store.gate()
-        let completedDays = Set(store.sessions
-            .filter { $0.endedAt != nil }
-            .map { cal.startOfDay(for: $0.startedAt) })
-        return WorkoutAnalytics.streak(plan: store.schedule,
-                                       completedDays: completedDays,
-                                       asOf: now, calendar: cal)
+        return WorkoutAnalytics.streak(entries: store.schedule,
+                                       workouts: store.allWorkouts,
+                                       cycle: try await rollingCycles?.load(),
+                                       sessions: store.sessions, asOf: now, calendar: cal)
     }
 
     func exerciseVolumeHistory(_ exerciseID: Exercise.ID, lastN: Int) async throws -> [VolumePoint] {
