@@ -202,3 +202,9 @@ and deleted `MockMachineRepository` and the BAK-310/311 coverage. BAK-312 is fix
 on `main`; no work lost.
 
 **Undo:** `gh pr reopen 82` (branch `claude/history-display-cutoff-iso9m1` untouched).
+
+## 2026-12-24 — MERGED — Count everything a folder delete removes (PR #135)
+
+[PR 135](https://github.com/ch-leon/Pulse/pull/135) closes #109. High risk, because it touches the data layer. Merged with Leon's approval after the second reviewer held the first version and passed the fix. #140 covers the same login problem elsewhere. [Verification](runs/20261224-folder-delete/verification.md) · [Deep review](runs/20261224-folder-delete/deep-review-report.md)
+
+**Revert:** `git revert c9cec627e891da09fd56707d21314406e793fc33`
