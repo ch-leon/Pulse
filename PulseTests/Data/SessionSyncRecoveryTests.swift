@@ -24,8 +24,8 @@ final class SessionSyncRecoveryTests: XCTestCase {
                                       monitor: MockConnectivityMonitor(isOnline: true)), store)
     }
 
-    private func session(workout: UUID? = UUID()) -> WorkoutSession {
-        WorkoutSession(workoutID: workout, workoutName: "Push", startedAt: .now, endedAt: .now, sets: [])
+    private func session(workout: UUID? = UUID(), sets: [SessionSet] = []) -> WorkoutSession {
+        WorkoutSession(workoutID: workout, workoutName: "Push", startedAt: .now, endedAt: .now, sets: sets)
     }
 
     // MARK: - #144
@@ -36,6 +36,8 @@ final class SessionSyncRecoveryTests: XCTestCase {
             (500, #"{"code":"57014","message":"canceling statement due to statement timeout"}"#),
             (401, #"{"code":"PGRST301","message":"JWT expired"}"#),
             (429, #"{"message":"API rate limit exceeded"}"#),
+            (400, #"{"code":"","details":null,"hint":null,"message":""}"#),     // right after a crash
+            (500, #"{"code":"XX000","message":"internal error"}"#),
             (502, "<html>Bad gateway</html>")
         ]
         for (status, body) in answers {
@@ -77,15 +79,33 @@ final class SessionSyncRecoveryTests: XCTestCase {
         XCTAssertEqual(PretendServer.saved.map(\.id), [next.id])
     }
 
+    func testEveryKindOfPassingProblemIsRecognised() {
+        for code in ["PGRST000", "PGRST301", "08006", "53300", "57P01", "58030", "XX000", "40001", "25006", "55P03"] {
+            XCTAssertFalse(SaveClassification.isRefusal(PostgrestError(code: code, message: "")), code)
+        }
+        for code in ["22P02", "23503", "23514", "42501", "PGRST204"] {
+            XCTAssertTrue(SaveClassification.isRefusal(PostgrestError(code: code, message: "")), code)
+        }
+        XCTAssertFalse(SaveClassification.isRefusal(AuthError.sessionMissing), "the login, not the workout")
+        XCTAssertFalse(SaveClassification.isRefusal(CancellationError()))
+        XCTAssertFalse(SaveClassification.isRefusal(URLError(.secureConnectionFailed)))
+    }
+
     // MARK: - #143
 
     func testASessionWhoseWorkoutWasDeletedIsSavedWithoutTheLink() async throws {
-        let (writer, store) = try writer()
-        let session = session(workout: deletedWorkout)
-        PretendServer.deletedWorkout = deletedWorkout
-        try await writer.save(session)
-        XCTAssertTrue(store.isEmpty)
-        XCTAssertEqual(PretendServer.saved, [.init(id: session.id, workout: nil, name: "Push")])
+        // Refused by the ownership rule, or by the link itself if the delete lands mid-save.
+        for code in ["42501", "23503"] {
+            PretendServer.reset()
+            let (writer, store) = try writer()
+            let set = SessionSet(exerciseID: UUID(), order: 0, reps: 8, weight: 20, type: .working)
+            let session = session(workout: deletedWorkout, sets: [set])
+            (PretendServer.deletedWorkout, PretendServer.deletedCode) = (deletedWorkout, code)
+            try await writer.save(session)
+            XCTAssertTrue(store.isEmpty)
+            XCTAssertEqual(PretendServer.saved, [.init(id: session.id, workout: nil, name: "Push")])
+            XCTAssertTrue(PretendServer.sets.contains(set.id.uuidString), "its sets are saved too")
+        }
     }
 
     func testOneAlreadySetAsideSyncsOnRetry() async throws {
@@ -118,12 +138,15 @@ private final class PretendServer: URLProtocol {
 
     nonisolated(unsafe) static var sessionsAnswer: (Int, String)?
     nonisolated(unsafe) static var deletedWorkout: UUID?
+    nonisolated(unsafe) static var deletedCode = "42501"
     nonisolated(unsafe) static var timesOut: UUID?
     nonisolated(unsafe) static var saved: [Saved] = []
     nonisolated(unsafe) static var attempts = 0
+    nonisolated(unsafe) static var sets = ""
 
     static func reset() {
         (sessionsAnswer, deletedWorkout, timesOut, saved, attempts) = (nil, nil, nil, [], 0)
+        (deletedCode, sets) = ("42501", "")
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -132,7 +155,11 @@ private final class PretendServer: URLProtocol {
 
     override func startLoading() {
         guard let url = request.url else { return }
-        let (status, body) = url.lastPathComponent == "workouts" ? workouts(url) : sessions()
+        let (status, body) = switch url.lastPathComponent {
+        case "workouts": workouts(url)
+        case "session_sets": sessionSets()
+        default: sessions()
+        }
         guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil,
                                              headerFields: ["Content-Type": "application/json"]) else { return }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -145,13 +172,18 @@ private final class PretendServer: URLProtocol {
         return (200, gone ? "[]" : #"[{"id":"\#(UUID().uuidString)"}]"#)
     }
 
+    private func sessionSets() -> (Int, String) {
+        Self.sets += String(decoding: sentBody, as: UTF8.self)
+        return (201, "")
+    }
+
     private func sessions() -> (Int, String) {
         Self.attempts += 1
         if let answer = Self.sessionsAnswer { return answer }
         guard let row = try? JSONDecoder().decode(Row.self, from: sentBody) else { return (400, #"{"message":"?","code":"22P02"}"#) }
         if row.id == Self.timesOut { return (500, #"{"code":"57014","message":"statement timeout"}"#) }
         if let workout = row.workout_id, workout == Self.deletedWorkout {
-            return (403, #"{"code":"42501","message":"violates row-level security policy"}"#)
+            return (403, #"{"code":"\#(Self.deletedCode)","message":"refused"}"#)
         }
         Self.saved.append(Saved(id: row.id, workout: row.workout_id, name: row.workout_name))
         return (201, "")

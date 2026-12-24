@@ -28,8 +28,9 @@ enum SaveClassification {
             let status = error.response.statusCode
             return (400..<500).contains(status) && ![401, 408, 429].contains(status)
         case let error as PostgrestError:
-            // Without a code, the answer came from in front of the database.
-            guard let code = error.code else { return false }
+            // Without a code, the answer came from in front of the database. It is empty
+            // when the database went down since the last request.
+            guard let code = error.code, !code.isEmpty else { return false }
             return !passingCodes.contains { code.hasPrefix($0) }
         default:
             return true
@@ -37,9 +38,9 @@ enum SaveClassification {
     }
 
     /// Starts of the error codes for: database unreachable, login not accepted, lost
-    /// connection, out of resources, shutting down or timed out, system fault, conflicting
-    /// writes, read-only, and locked.
-    private static let passingCodes = ["PGRST0", "PGRST3", "08", "53", "57", "58", "40", "25006", "55P03"]
+    /// connection, out of resources, shutting down or timed out, system fault, internal
+    /// error, conflicting writes, read-only, and locked.
+    private static let passingCodes = ["PGRST0", "PGRST3", "08", "53", "57", "58", "XX", "40", "25006", "55P03"]
 
     /// A user-facing message for a hard (non-offline) save failure, naming the actual
     /// cause instead of always blaming the connection. The full error is logged
@@ -94,9 +95,9 @@ final class BufferedSessionWriter: SessionWriter {
     }
     private var deliveries: [DeliveryKey: Task<Void, Error>] = [:]
 
-    /// The most recent *hard* (non-offline) flush failure, surfaced so a permanently
+    /// The most recent refusal in a flush, surfaced so a permanently
     /// stuck buffer isn't silent (BAK-67). Nil while the buffer is healthy or the only
-    /// failures are transient/offline; cleared as soon as a flush makes progress.
+    /// failures may pass; cleared as soon as a flush makes progress.
     private var flushError: (scope: PendingSessionStore.Scope, message: String)?
     var lastFlushError: String? { flushError?.scope == store.scope ? flushError?.message : nil }
 
@@ -181,6 +182,7 @@ final class BufferedSessionWriter: SessionWriter {
                 try await deliver(session, in: scope, automatic: true)
             } catch {
                 guard store.scope == scope, !(error is PendingSessionAccountError) else { return }
+                print("[Pulse] waiting session not synced: \(error)")
                 if SaveClassification.isOffline(error) { break }
             }
         }
