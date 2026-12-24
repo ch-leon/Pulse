@@ -43,6 +43,7 @@ final class WatchRecordingsTests: XCTestCase {
         XCTAssertFalse(covered(list((-90, -30))), "an earlier workout")
         XCTAssertTrue(covered(list((1, 85))), "finished a little after the last set")
         XCTAssertFalse(covered(list((1, 240))), "left running for hours")
+        XCTAssertFalse(covered(list((-120, 61))), "still running from an earlier workout")
     }
 
     func testTheListDoesNotGrowForever() {
@@ -87,6 +88,13 @@ final class WatchRecordingsTests: XCTestCase {
         list((1, 61)).store(in: defaults)
         let health = MockHealthService()
         health.deleteError = URLError(.unknown)     // a copy that was made would stay
+        try await exporter(health).save(workout)
+        XCTAssertTrue(health.savedWorkouts.isEmpty)
+    }
+
+    func testTheWatchReportingDuringThePhonesSaveLeavesOneCopy() async throws {
+        let health = MockHealthService()
+        health.onSave = { [self] in list((1, 61)).store(in: defaults) }
         try await exporter(health).save(workout)
         XCTAssertTrue(health.savedWorkouts.isEmpty)
     }

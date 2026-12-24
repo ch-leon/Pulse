@@ -13,6 +13,8 @@ final class MockHealthService: HealthService {
     var readError: Error?
     /// When set, `saveWorkout` throws it — drives the export "best-effort" path.
     var saveError: Error?
+    /// Runs after a workout is saved, before the caller hears about it.
+    var onSave: (() -> Void)?
     /// When set, `deleteWorkout` throws it.
     var deleteError: Error?
     /// Simulates the user's choice at the permission sheet: when false, a
@@ -75,6 +77,7 @@ final class MockHealthService: HealthService {
     func saveWorkout(start: Date, end: Date) async throws -> UUID? {
         if let saveError { throw saveError }
         savedWorkouts.append((UUID(), start, end))
+        onSave?()
         return savedWorkouts.last?.id
     }
 

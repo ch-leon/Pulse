@@ -17,10 +17,12 @@ struct WatchRecordings: Codable, Equatable {
     }
 
     /// Whether the watch's copy can stand in for a workout. It can't when the watch
-    /// joined too late to cover half of it, or ran on long after the last set.
+    /// joined too late to cover half of it, or recorded for long before or after it.
     func cover(from start: Date, to end: Date) -> Bool {
         let own = recordings.filter { $0.start < end && $0.end > start }
-        guard !own.isEmpty, own.allSatisfy({ $0.end <= end.addingTimeInterval(30 * 60) }) else { return false }
+        let spare: TimeInterval = 30 * 60
+        guard !own.isEmpty,
+              own.allSatisfy({ $0.start >= start - spare && $0.end <= end + spare }) else { return false }
         let recorded = own.reduce(0) { $0 + min($1.end, end).timeIntervalSince(max($1.start, start)) }
         return recorded >= end.timeIntervalSince(start) / 2
     }

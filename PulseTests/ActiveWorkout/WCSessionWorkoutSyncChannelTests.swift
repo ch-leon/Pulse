@@ -102,7 +102,7 @@ final class WCSessionWorkoutSyncChannelTests: XCTestCase {
             told.fulfill()
         }
         channel.receive(context: [:])                       // nothing received yet
-        channel.receive(context: recordings.context)
+        channel.session(.default, didReceiveApplicationContext: recordings.context)
         await fulfillment(of: [told], timeout: 2)
     }
 

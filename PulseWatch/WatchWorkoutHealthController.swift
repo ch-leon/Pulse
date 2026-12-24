@@ -42,7 +42,6 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
     private var phase: Phase = .idle
     private var metrics = WorkoutHealthMetrics()
 
-    private var startedAt: Date?
     private var recordings = WatchRecordings.load() {
         didSet { recordings.store(); onRecordings?(recordings) }
     }
@@ -85,7 +84,6 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
             try await builder.beginCollection(at: startDate)
             self.session = session
             self.builder = builder
-            startedAt = startDate
             if phase == .ending {              // ended while still starting
                 await finish()
             } else {
@@ -116,10 +114,11 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
     private func finish() async {
         session?.end()
         do {
-            let end = Date()
-            try await builder?.endCollection(at: end)
-            _ = try await builder?.finishWorkout()
-            if builder != nil, let startedAt { recordings.saved(from: startedAt, to: end) }
+            try await builder?.endCollection(at: Date())
+            // Nil without an error can mean nothing was saved, so the phone keeps its copy.
+            if let workout = try await builder?.finishWorkout() {
+                recordings.saved(from: workout.startDate, to: workout.endDate)
+            }
         } catch {
             print("[PulseWatch] HealthKit workout save failed (ignored): \(error)")
         }
@@ -129,7 +128,6 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
     private func reset() {
         session = nil
         builder = nil
-        startedAt = nil
         phase = .idle
         metrics = WorkoutHealthMetrics()
     }
