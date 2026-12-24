@@ -17,7 +17,8 @@ import Foundation
 /// No fabricated empty states: an offline failure with no snapshot for that
 /// exact request rethrows the original error, so screens show their real error
 /// state rather than a fake "you have no workouts". Hard (non-offline) errors
-/// — auth, server rejections — always rethrow; the cache never masks them.
+/// — server rejections, no account — always rethrow; the cache never masks them.
+/// A login that can't be refreshed counts as offline (`AnonymousRequestBlocker`).
 ///
 /// Write-through: a successful write drops the snapshots it made stale (the
 /// next successful read repopulates them). Failed writes drop nothing.

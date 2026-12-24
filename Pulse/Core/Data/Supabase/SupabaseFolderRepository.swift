@@ -110,8 +110,8 @@ struct SupabaseFolderRepository: FolderRepository {
     }
 
     /// Every row of a table, read in pages. The API caps a single response, and rows
-    /// missing from a count would understate what a delete removes. Each page needs a
-    /// session: without one the client asks anonymously and gets no rows and no error.
+    /// missing from a count would understate what a delete removes. Each page checks the
+    /// session first, so a missing login fails here with the real reason.
     private func allRows<Row: Decodable & Sendable>(_ table: String, _ columns: String) async throws -> [Row] {
         let pageSize = 250
         var rows: [Row] = []

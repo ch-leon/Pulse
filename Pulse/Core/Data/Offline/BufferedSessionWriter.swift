@@ -5,13 +5,15 @@ import Supabase
 /// state and finishing) vs a hard error (keep the blocking BAK-31 retry UI).
 /// Buffering is unconditional regardless — this only drives presentation.
 enum SaveClassification {
-    /// True for the connectivity-related `URLError`s a flaky gym network produces.
+    /// True for the connectivity-related `URLError`s a flaky gym network produces. A login
+    /// lasts an hour, so without a connection it often can't be refreshed. A request that
+    /// goes ahead anyway fails with `userAuthenticationRequired` (`AnonymousRequestBlocker`).
     static func isOffline(_ error: Error) -> Bool {
         guard let urlError = error as? URLError else { return false }
         switch urlError.code {
         case .notConnectedToInternet, .networkConnectionLost, .timedOut,
              .cannotConnectToHost, .cannotFindHost, .dataNotAllowed,
-             .internationalRoamingOff, .callIsActive:
+             .internationalRoamingOff, .callIsActive, .userAuthenticationRequired:
             return true
         default:
             return false
