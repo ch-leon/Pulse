@@ -1008,7 +1008,7 @@ begin
       (push || jsonb_build_object('started_at', now(), 'ended_at', now() + interval '1 hour'), 'is in the future'),
       (push || '{"workout_id": "bbbbbbbb-0000-0000-0000-0000000000b0"}', 'You have no workout with the id'),
       (push - 'workout_id',                                        'needs a workout_id to count'),
-      ((push - 'workout_id') || '{"counts_toward_rotation": false, "workout_name": " "}',
+      ((push - 'workout_id') || '{"counts_toward_rotation": false, "workout_name": " \t"}',
         'needs a workout_id or a workout_name'),
       (push || '{"sets": []}',                                     'at least one set'),
       (push || '{"sets": 3}',                                      'at least one set'),

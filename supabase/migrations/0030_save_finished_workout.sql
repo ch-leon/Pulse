@@ -38,7 +38,7 @@ begin
     select * into session from jsonb_to_record(workout) as fields(
         id uuid, workout_id uuid, workout_name text, started_at timestamptz, ended_at timestamptz,
         counts_toward_rotation boolean);
-    session.workout_name := nullif(btrim(session.workout_name), '');
+    session.workout_name := nullif(btrim(session.workout_name, E' \t\r\n'), '');
 
     -- One save at a time for each person, so a retry sees what the first try saved.
     perform pg_advisory_xact_lock(hashtextextended('save_finished_workout ' || owner, 0));

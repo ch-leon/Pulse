@@ -39,7 +39,7 @@ It saves the whole workout or nothing. If something is wrong, the error says wha
 |---|---|---|
 | `exercise_id` | Yes | The exercise |
 | `variation_id` | If the exercise has a usual variation | The variation that was done |
-| `machine_id` | No | The machine, if it's saved in Pulse for this exercise. Not for dumbbell variations |
+| `machine_id` | If a machine was used | The machine, if it's saved in Pulse for this exercise. Not for dumbbell variations |
 | `load_convention` | No | What the weight counts: `total`, `per_hand` or `per_leg`. Best left out: it then follows the machine, or is `total` without one |
 | `type` | Yes | `working`, `warmup`, `dropset`, `failure` or `amrap` |
 | `reps` | Yes | Full reps |
@@ -49,7 +49,8 @@ It saves the whole workout or nothing. If something is wrong, the error says wha
 | `template_order` | No | The set's place in the planned workout, counting every set from 0. Supersets alternate between their exercises. Leave it out for unplanned sets |
 
 The next weight suggestion comes from the latest `working` sets with the same exercise, variation,
-machine and load type, so each combination has its own history. Without a machine, the app looks for
+machine and load type, so each combination has its own history. If the exercise has a saved machine,
+the app starts with that one, so sets sent without it aren't suggested. Without a machine, it looks for
 `total` unless the person picks another load type during the workout. Dumbbell weights sent as
 `per_hand` therefore aren't suggested by default.
 
@@ -61,6 +62,7 @@ it saved the workout, and `false` when that `id` was already saved, in which cas
 ## Training that was also logged in the app
 
 The function refuses a workout that overlaps with a saved one, and gives that one's name, time and id.
+It skips saved workouts longer than 24 hours, because those were left open by mistake.
 It can't see a workout that is still on the phone, and the app doesn't check for one saved by a tool.
 If both save the same training, both are kept and both count. So log each workout in one place, and
 let the app finish syncing before a tool saves anything.
