@@ -102,12 +102,21 @@ final class CachedWorkoutRepository: WorkoutRepository {
 
     func saveWorkout(_ workout: Workout) async throws -> Workout {
         let saved = try await inner.saveWorkout(workout)
-        // The list snapshot is stale; so is the program graph — it embeds
-        // workouts, and a standalone save is parented onto a program.
+        dropWorkoutSnapshots()
+        return saved
+    }
+
+    func saveSetting(_ setting: WorkoutSetting, for id: Workout.ID) async throws {
+        try await inner.saveSetting(setting, for: id)
+        dropWorkoutSnapshots()
+    }
+
+    /// The list snapshot is stale; so is the program graph — it embeds
+    /// workouts, and a standalone save is parented onto a program.
+    private func dropWorkoutSnapshots() {
         cache.remove(prefix: "workouts.")
         cache.remove(prefix: "programs.")
         status.servedFresh()
-        return saved
     }
 
     func deleteWorkout(id: Workout.ID) async throws {

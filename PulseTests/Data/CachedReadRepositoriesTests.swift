@@ -187,6 +187,17 @@ final class CachedReadRepositoriesTests: XCTestCase {
         catch { /* expected */ }
     }
 
+    func testSavingASettingDropsTheWorkoutSnapshot() async throws {
+        let inner = StubWorkoutRepo(workouts: [workout()])
+        let repo = CachedWorkoutRepository(wrapping: inner, cache: OfflineReadCache(directory: tempDir()),
+                                           status: OfflineReadStatus())
+        let saved = try await repo.fetchWorkouts()
+        try await repo.saveSetting(.notes("New"), for: saved[0].id)
+        inner.failAlways = offline
+        do { _ = try await repo.fetchWorkouts(); XCTFail("workouts snapshot should be dropped") }
+        catch { /* expected */ }
+    }
+
     func testFailedWriteDropsNothing() async throws {
         let inner = StubWorkoutRepo(workouts: [workout()])
         let repo = CachedWorkoutRepository(
@@ -343,6 +354,7 @@ final class CachedReadRepositoriesTests: XCTestCase {
         }
         func todaysWorkout(on date: Date) async throws -> Workout? { try gate(); return workouts.first }
         func saveWorkout(_ workout: Workout) async throws -> Workout { try gate(); return workout }
+        func saveSetting(_ setting: WorkoutSetting, for id: Workout.ID) async throws { try gate() }
         func deleteWorkout(id: Workout.ID) async throws {
             try gate(); workouts.removeAll { $0.id == id }
         }

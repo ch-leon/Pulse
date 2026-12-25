@@ -18,16 +18,28 @@ struct InMemoryWorkoutRepository: WorkoutRepository {
     }
     func saveWorkout(_ workout: Workout) async throws -> Workout {
         try await store.gate()
-        guard let pi = store.programs.firstIndex(where: { $0.isActive }) ??
-                       store.programs.indices.first else {
-            return workout
-        }
-        if let wi = store.programs[pi].workouts.firstIndex(where: { $0.id == workout.id }) {
+        if let (pi, wi) = place(of: workout.id) {
             store.programs[pi].workouts[wi] = workout
-        } else {
+        } else if let pi = store.programs.firstIndex(where: { $0.isActive }) ?? store.programs.indices.first {
             store.programs[pi].workouts.append(workout)
         }
         return workout
+    }
+    func saveSetting(_ setting: WorkoutSetting, for id: Workout.ID) async throws {
+        try await store.gate()
+        guard let (pi, wi) = place(of: id) else { throw RepositoryError.notFound }
+        switch setting {
+        case .weekdays(let days): store.programs[pi].workouts[wi].weekdays = days
+        case .targets(let targets): store.programs[pi].workouts[wi].targets = targets
+        case .restSeconds(let seconds): store.programs[pi].workouts[wi].restSeconds = seconds
+        case .notes(let notes): store.programs[pi].workouts[wi].notes = notes
+        }
+    }
+    private func place(of id: Workout.ID) -> (program: Int, workout: Int)? {
+        for (pi, program) in store.programs.enumerated() {
+            if let wi = program.workouts.firstIndex(where: { $0.id == id }) { return (pi, wi) }
+        }
+        return nil
     }
     func deleteWorkout(id: Workout.ID) async throws {
         try await store.gate()

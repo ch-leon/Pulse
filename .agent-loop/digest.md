@@ -2,6 +2,12 @@
 
 Append-only log of merges and holds. Most recent first.
 
+## 2026-12-23 — MERGED — Log without waiting, training days and the streak (PR #133)
+
+[PR 133](https://github.com/ch-leon/Pulse/pull/133) closes #101, #102, #103, #117 and #131. High risk, because it touches the data layer. Merged with Leon's approval after two reviewers held the first version and passed the fixes. #134 and #137 cover what is left. The watch and a time zone change have not been tried on a device. [Verification](runs/20261223-training-days/verification.md) · [Deep review](runs/20261223-training-days/deep-review-report.md)
+
+**Revert:** `git revert 3665c5a4261ec083f706cf0ca3ece50cdf896e76`
+
 ## 2026-12-23 — MERGED — Stop losing workouts, sets and settings (PR #130)
 
 [PR 130](https://github.com/ch-leon/Pulse/pull/130) adds the reliability plan and closes #93 to #100. Merged at Leon's request. Checks and a fresh-context review passed, with medium risk. The review's smaller findings are in #131 and #132. The unfinished-workout alert and the resume banner's new choices have not been tried on a device. [Verification](runs/20261223-reliability-step-1/verification.md)

@@ -47,7 +47,8 @@ struct ProgramWriteRow: Encodable {
 
 struct WorkoutWriteRow: Encodable {
     let id: UUID
-    let programId: UUID
+    /// Left out when nil, so updating a workout can't move it to another program.
+    var programId: UUID?
     let name: String
     let weekdays: [Int]
     let order: Int
@@ -59,13 +60,29 @@ struct WorkoutWriteRow: Encodable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
-        try c.encode(programId, forKey: .programId)
+        try c.encodeIfPresent(programId, forKey: .programId)
         try c.encode(name, forKey: .name)
         try c.encode(weekdays, forKey: .weekdays)
         try c.encode(order, forKey: .order)
         try c.encode(targets, forKey: .targets)
         try c.encode(restSeconds, forKey: .restSeconds)   // null when nil
         try c.encode(notes, forKey: .notes)
+    }
+}
+
+/// Updates the one column a settings change touched.
+struct WorkoutSettingRow: Encodable {
+    let setting: WorkoutSetting
+
+    enum CodingKeys: String, CodingKey { case weekdays, targets, restSeconds, notes }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch setting {
+        case .weekdays(let days): try c.encode(days, forKey: .weekdays)
+        case .targets(let targets): try c.encode(targets.map(\.rawValue), forKey: .targets)
+        case .restSeconds(let seconds): try c.encode(seconds, forKey: .restSeconds)   // null when nil
+        case .notes(let notes): try c.encode(notes, forKey: .notes)
+        }
     }
 }
 
