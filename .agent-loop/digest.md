@@ -2,6 +2,10 @@
 
 Append-only log of merges and holds. Most recent first.
 
+## 2026-12-25 — CHECKED — Migrations 0013 to 0029 are applied to the live project
+
+A read-only query looked for something each migration adds, such as a column, index, function or access rule, and found every one. This settles #91 and the unconfirmed entries below. Migration 0030 (#106) is not applied yet and needs Leon's approval.
+
 ## 2026-12-23 — MERGED — Log without waiting, training days and the streak (PR #133)
 
 [PR 133](https://github.com/ch-leon/Pulse/pull/133) closes #101, #102, #103, #117 and #131. High risk, because it touches the data layer. Merged with Leon's approval after two reviewers held the first version and passed the fixes. #134 and #137 cover what is left. The watch and a time zone change have not been tried on a device. [Verification](runs/20261223-training-days/verification.md) · [Deep review](runs/20261223-training-days/deep-review-report.md)
