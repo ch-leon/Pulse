@@ -958,6 +958,150 @@ do $$ begin
   end if;
 end $$;
 
+-- ── Saving a finished workout from outside the app (0030) ────────────────────
+do $$
+declare
+  a_user constant text := '{"sub":"aaaaaaaa-0000-0000-0000-000000000001","role":"authenticated"}';
+  b_user constant text := '{"sub":"bbbbbbbb-0000-0000-0000-000000000001","role":"authenticated"}';
+  curl constant text := 'a2ed8c67-645e-5a50-a6fd-9017525ffdf5';
+  lying constant text := '67137172-4eb2-43c7-ad18-49443c292956';
+  a_machine uuid;
+  b_machine uuid;
+  dumbbells variations;
+  push jsonb;
+  bad record;
+  sessions_before bigint;
+  sets_before bigint;
+begin
+  perform set_config('request.jwt.claims', b_user, true);
+  insert into machines (user_id, exercise_id, name)
+    values (auth.uid(), curl::uuid, 'B curl') returning id into b_machine;
+  perform set_config('request.jwt.claims', a_user, true);
+  insert into machines (user_id, exercise_id, name, convention)
+    values (auth.uid(), curl::uuid, 'A curl', 'per_leg') returning id into a_machine;
+  select * into strict dumbbells from variations where lower(coalesce(equipment, name)) = 'dumbbell' limit 1;
+
+  push := jsonb_build_object(
+    'id', 'aaaaaaaa-0000-0000-0000-0000000000d0', 'workout_id', 'aaaaaaaa-0000-0000-0000-0000000000b0',
+    'started_at', '2026-01-31T18:00:00+10:00', 'ended_at', '2026-01-31T19:00:00+10:00',
+    'counts_toward_rotation', true,
+    'sets', jsonb_build_array(
+      jsonb_build_object('exercise_id', curl, 'variation_id', lying, 'type', 'warmup', 'reps', 12, 'weight', 20),
+      jsonb_build_object('exercise_id', curl, 'variation_id', lying, 'machine_id', a_machine, 'type', 'working',
+                         'reps', 10, 'weight', 42.5, 'rir', 1, 'partial_reps', 4, 'template_order', 1)));
+
+  -- Every refusal must name the problem and save nothing.
+  select count(*) into sessions_before from sessions;
+  select count(*) into sets_before from session_sets;
+  for bad in
+    select * from (values
+      (push || '{"wieght": 1}',                                    'Unknown field: wieght'),
+      (push - 'counts_toward_rotation',                            'Missing field: counts_toward_rotation'),
+      (push || '{"started_at": null}',                             'Missing field: started_at'),
+      (push || '{"started_at": "2026-01-31T18:00:00"}',            'need a date, a time and a UTC offset'),
+      (push || '{"started_at": "2026-01-31"}',                     'need a date, a time and a UTC offset'),
+      (push || '{"ended_at": "2026-01-31T17:00:00+10:00"}',        'within 24 hours after started_at'),
+      (push || '{"ended_at": "2026-02-02T17:00:00+10:00"}',        'within 24 hours after started_at'),
+      (push || jsonb_build_object('started_at', now(), 'ended_at', now() + interval '1 hour'), 'is in the future'),
+      (push || '{"workout_id": "bbbbbbbb-0000-0000-0000-0000000000b0"}', 'You have no workout with the id'),
+      (push - 'workout_id',                                        'needs a workout_id to count'),
+      ((push - 'workout_id') || '{"counts_toward_rotation": false}', 'needs a workout_id or a workout_name'),
+      (push || '{"sets": []}',                                     'at least one set'),
+      (push || '{"sets": 3}',                                      'at least one set'),
+      (jsonb_set(push, '{sets,1,wieght}', '1'),                    'Set 2: Unknown field: wieght'),
+      (push #- '{sets,1,reps}',                                    'Set 2: Missing field: reps'),
+      (jsonb_set(push, '{sets,1,reps}', '"ten"'),                  'Set 2: invalid input syntax for type integer'),
+      (jsonb_set(push, '{sets,1,reps}', '-1'),                     'Set 2: %session_sets_reps_nonnegative'),
+      (jsonb_set(push, '{sets,1,weight}', '-1'),                   'Set 2: %session_sets_weight_nonnegative'),
+      (jsonb_set(push, '{sets,1,weight}', '"NaN"'),                'Set 2: weight must be'),
+      (jsonb_set(push, '{sets,1,type}', '"heavy"'),                'Set 2: invalid input value for enum'),
+      (jsonb_set(push, '{sets,1,exercise_id}', to_jsonb(gen_random_uuid())), 'Set 2: There is no exercise'),
+      (push #- '{sets,1,variation_id}',                            'Set 2: variation_id is needed'),
+      (jsonb_set(push, '{sets,1,variation_id}', to_jsonb((select id from variations
+        where exercise_id <> curl::uuid limit 1))),                'Set 2: This exercise has no variation'),
+      (jsonb_set(push, '{sets,1,machine_id}', to_jsonb(b_machine)), 'Set 2: You have no machine'),
+      (jsonb_set(push, '{sets,1,load_convention}', '"total"'),     'Set 2: load_convention must be per_leg'),
+      (jsonb_set(push, '{sets,1}', (push #> '{sets,1}') || jsonb_build_object(
+        'exercise_id', dumbbells.exercise_id, 'variation_id', dumbbells.id)), 'Set 2: Leave out machine_id')
+    ) as cases(payload, problem)
+  loop
+    begin
+      perform save_finished_workout(bad.payload);
+      raise exception 'accepted a workout that should fail with "%"', bad.problem;
+    exception when others then
+      if sqlerrm not like '%' || bad.problem || '%' or sqlerrm like 'accepted%' then
+        raise exception 'expected "%", got "%"', bad.problem, sqlerrm;
+      end if;
+    end;
+  end loop;
+  if (select count(*) from sessions) <> sessions_before or (select count(*) from session_sets) <> sets_before then
+    raise exception 'a refused workout left something behind';
+  end if;
+
+  -- Saved whole, once, with what the rotation and the next weight suggestion look for.
+  if not save_finished_workout(push) or save_finished_workout(push) then
+    raise exception 'expected the first save to be new and the second not';
+  end if;
+  if (select count(*) from sessions) <> sessions_before + 1
+     or (select count(*) from session_sets) <> sets_before + 2
+     or not exists (select 1 from sessions s where s.id = (push ->> 'id')::uuid and s.user_id = auth.uid()
+       and s.workout_id = (push ->> 'workout_id')::uuid and s.workout_name = 'A workout'
+       and s.started_at = '2026-01-31 08:00+00' and s.ended_at = '2026-01-31 09:00+00' and s.counts_toward_rotation)
+     or not exists (select 1 from session_sets where session_id = (push ->> 'id')::uuid and exercise_id = curl::uuid
+       and variation_id = lying::uuid and machine_id = a_machine and load_convention = 'per_leg' and type = 'working'
+       and reps = 10 and weight = 42.5 and rir = 1 and partial_reps = 4 and template_order = 1 and "order" = 1)
+     or not exists (select 1 from session_sets where session_id = (push ->> 'id')::uuid and machine_id is null
+       and load_convention = 'total' and type = 'warmup' and "order" = 0) then
+    raise exception 'the workout was not saved as sent';
+  end if;
+
+  -- The same workout under a new id, an id used for something else, and a half-saved one.
+  insert into sessions (id, user_id, workout_name, started_at)
+    values ('aaaaaaaa-0000-0000-0000-0000000000d1', auth.uid(), 'Half saved', '2026-01-30 08:00+00');
+  for bad in
+    select * from (values
+      (push || jsonb_build_object('id', gen_random_uuid()), 'overlaps with a saved workout: A workout'),
+      (push || '{"started_at": "2026-01-31T17:00:00+10:00"}', 'This id belongs to a workout that started at'),
+      (push || '{"id": "aaaaaaaa-0000-0000-0000-0000000000d1", "started_at": "2026-01-30T18:00:00+10:00"}',
+        'saved without its sets')
+    ) as cases(payload, problem)
+  loop
+    begin
+      perform save_finished_workout(bad.payload);
+      raise exception 'accepted a workout that should fail with "%"', bad.problem;
+    exception when others then
+      if sqlerrm not like '%' || bad.problem || '%' or sqlerrm like 'accepted%' then
+        raise exception 'expected "%", got "%"', bad.problem, sqlerrm;
+      end if;
+    end;
+  end loop;
+
+  -- B can't see it, and can train at the same time.
+  perform set_config('request.jwt.claims', b_user, true);
+  if exists (select 1 from sessions where id = (push ->> 'id')::uuid) then
+    raise exception 'RLS leak: user B can read a workout user A saved from outside the app';
+  end if;
+  perform save_finished_workout(jsonb_build_object(
+    'id', gen_random_uuid(), 'workout_name', 'Hotel gym', 'counts_toward_rotation', false,
+    'started_at', push -> 'started_at', 'ended_at', push -> 'ended_at',
+    'sets', jsonb_build_array(push #> '{sets,0}')));
+end $$;
+
+-- Nobody can skip the access rules by calling it signed out or as an admin.
+set local role anon;
+do $$ begin
+  perform public.save_finished_workout('{}');
+  raise exception 'a signed-out caller could run save_finished_workout';
+exception when insufficient_privilege then null; -- expected
+end $$;
+reset role;
+do $$ begin
+  perform public.save_finished_workout('{}');
+  raise exception 'an admin role could run save_finished_workout';
+exception when raise_exception then
+  if sqlerrm not like 'Run this as the person who trained%' then raise; end if;
+end $$;
+
 rollback;
 
 \echo ok: RLS smoke checks passed (all fixtures rolled back)
