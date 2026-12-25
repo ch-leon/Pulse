@@ -4,7 +4,8 @@ final class ActiveWorkoutFlowTests: XCTestCase {
 
     private func launch(extraArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-uiMock"] + extraArguments   // pin to the in-memory mock world
+        // The in-memory mock world, with rests that can't end in the middle of a test.
+        app.launchArguments += ["-uiMock", "-uiTestLongRest"] + extraArguments
         app.launch()
         return app
     }
