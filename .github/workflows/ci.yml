@@ -28,6 +28,8 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: latest
+          # Looking up the latest version without a token shares a rate limit with strangers.
+          github-token: ${{ github.token }}
       - name: Start local Supabase stack
         run: supabase start
       - name: Apply all migrations + seed from scratch
