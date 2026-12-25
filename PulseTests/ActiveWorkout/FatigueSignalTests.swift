@@ -45,4 +45,14 @@ final class FatigueSignalTests: XCTestCase {
         let suggestion = deloadSuggestion(recentSessions: hard + easyOlder)
         XCTAssertNotNil(suggestion)
     }
+
+    /// A to-failure set has no RIR, so a heavier one mustn't drop its session.
+    func testFailureSetDoesNotHideTheTopSetsRIR() {
+        let sessions = (0..<3).map { i -> WorkoutSession in
+            var s = session(daysAgo: i * 2, rir: 1)
+            s.sets.append(SessionSet(exerciseID: exID, order: 1, reps: 12, weight: 100, type: .failure))
+            return s
+        }
+        XCTAssertNotNil(deloadSuggestion(recentSessions: sessions))
+    }
 }

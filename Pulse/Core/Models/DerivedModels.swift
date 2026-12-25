@@ -31,8 +31,11 @@ struct PersonalRecord: Equatable, Identifiable {
     var id: String { "\(exerciseID.uuidString)-\(variationID?.uuidString ?? "base")" }
     var exerciseID: Exercise.ID
     var variationID: Variation.ID?
+    /// As logged: per hand or per leg when `loadConvention` says so.
     var weight: Double
+    var loadConvention: LoadConvention = .total
     var reps: Int
+    /// Always from the total load.
     var estimatedOneRepMax: Double
     var achievedAt: Date
     var isNew: Bool

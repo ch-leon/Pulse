@@ -6,14 +6,13 @@ import Foundation
 /// `Calendar.training`, device-local, Monday-start) per product decisions.
 enum WorkoutAnalytics {
 
-    /// Only working & AMRAP sets count toward volume and PRs.
-    static func counts(_ type: SetType) -> Bool {
-        type == .working || type == .amrap
-    }
+    /// Working, AMRAP and to-failure sets count toward volume and PRs once they
+    /// have at least one rep. Warmups and dropsets don't.
+    static func counts(_ set: SessionSet) -> Bool { set.countsAsDirectWorkingSet }
 
-    /// reps × weight, or 0 for non-counting (warmup/dropset/failure) sets.
+    /// reps × total load, or 0 for non-counting sets.
     static func setVolume(_ set: SessionSet) -> Double {
-        counts(set.type) ? Double(set.reps) * set.weight : 0
+        counts(set) ? Double(set.reps) * set.totalLoad : 0
     }
 
     static func sessionVolume(_ session: WorkoutSession) -> Double {
@@ -26,19 +25,21 @@ enum WorkoutAnalytics {
         return weight * (1 + Double(reps) / 30)
     }
 
+    /// Uses the total load, so 30 kg per hand and 60 kg total score the same and
+    /// changing how a lift is logged can't create or hide a record.
     static func estimatedOneRepMax(_ set: SessionSet) -> Double {
-        estimatedOneRepMax(weight: set.weight, reps: set.reps)
+        estimatedOneRepMax(weight: set.totalLoad, reps: set.reps)
     }
 
     /// Best counting set by estimated 1RM (warmups excluded). `nil` if none.
     static func bestSet(in sets: [SessionSet]) -> SessionSet? {
-        sets.filter { counts($0.type) }
+        sets.filter(counts)
             .max { estimatedOneRepMax($0) < estimatedOneRepMax($1) }
     }
 
-    /// Heaviest counting-set weight (warmups excluded). `nil` if no counting sets.
+    /// Heaviest counting-set weight as logged (warmups excluded). `nil` if no counting sets.
     static func topWorkingWeight(in sets: [SessionSet]) -> Double? {
-        sets.filter { counts($0.type) }.map(\.weight).max()
+        sets.filter(counts).map(\.weight).max()
     }
 
     /// Total counting-set volume across the given sets (warmups excluded).

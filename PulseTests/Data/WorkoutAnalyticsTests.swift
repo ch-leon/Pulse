@@ -4,8 +4,9 @@ import XCTest
 final class WorkoutAnalyticsTests: XCTestCase {
     let ex = UUID()
 
-    private func set(_ reps: Int, _ weight: Double, _ type: SetType) -> SessionSet {
-        SessionSet(exerciseID: ex, order: 0, reps: reps, weight: weight, type: type)
+    private func set(_ reps: Int, _ weight: Double, _ type: SetType,
+                     _ convention: LoadConvention? = nil) -> SessionSet {
+        SessionSet(exerciseID: ex, order: 0, reps: reps, weight: weight, type: type, loadConvention: convention)
     }
 
     func testSetVolumeExcludesWarmups() {
@@ -13,7 +14,24 @@ final class WorkoutAnalyticsTests: XCTestCase {
         XCTAssertEqual(WorkoutAnalytics.setVolume(set(10, 50, .amrap)), 500)
         XCTAssertEqual(WorkoutAnalytics.setVolume(set(10, 50, .warmup)), 0)
         XCTAssertEqual(WorkoutAnalytics.setVolume(set(10, 50, .dropset)), 0)
-        XCTAssertEqual(WorkoutAnalytics.setVolume(set(10, 50, .failure)), 0)
+    }
+
+    func testFailureSetsCountOnceTheyHaveReps() {
+        XCTAssertEqual(WorkoutAnalytics.setVolume(set(10, 50, .failure)), 500)
+        XCTAssertEqual(WorkoutAnalytics.bestSet(in: [set(8, 50, .working), set(10, 50, .failure)])?.reps, 10)
+        // A missed attempt isn't a one-rep max.
+        XCTAssertNil(WorkoutAnalytics.bestSet(in: [set(0, 140, .failure), set(0, 140, .working)]))
+    }
+
+    func testPerSideSetsScoreTheSameAsTheirTotal() {
+        let total = set(10, 60, .working)
+        for side in [set(10, 30, .working, .perHand), set(10, 30, .working, .perLeg)] {
+            XCTAssertEqual(WorkoutAnalytics.setVolume(side), WorkoutAnalytics.setVolume(total))
+            XCTAssertEqual(WorkoutAnalytics.estimatedOneRepMax(side), WorkoutAnalytics.estimatedOneRepMax(total))
+        }
+        XCTAssertEqual(WorkoutAnalytics.setVolume(set(10, 60, .working, .total)), 600)
+        // Weights are still shown as logged.
+        XCTAssertEqual(WorkoutAnalytics.topWorkingWeight(in: [set(10, 30, .working, .perHand)]), 30)
     }
 
     func testSessionVolumeSumsCountingSetsOnly() {

@@ -18,12 +18,16 @@ struct ExerciseSessionSummary: Equatable, Identifiable {
 /// All-time personal best top set for the exercise (nil when bodyweight / none).
 /// Derived from `PRRepository` (est-1RM via Epley) — not stored.
 struct ExerciseDetailPB: Equatable {
+    /// As logged: per hand or per leg when `loadConvention` says so.
     var topWeight: Double
+    var loadConvention: LoadConvention = .total
     var reps: Int
     /// Epley est-1RM for the PB set — reused from the derived `PersonalRecord`,
     /// not recomputed here (single source of truth in `WorkoutAnalytics`).
     var estimatedOneRepMax: Double
     var date: Date
+    /// Load across both sides — what `estimatedOneRepMax` is based on.
+    var totalLoad: Double { topWeight * loadConvention.sides }
 }
 
 /// A selectable variation pill ("All" + named variations). `id` derives from
@@ -262,7 +266,7 @@ final class ExerciseDetailModel {
     /// Reduce a session's sets for this exercise into a display summary.
     private func summarize(_ session: WorkoutSession) -> ExerciseSessionSummary {
         let sets = session.sets.filter { $0.exerciseID == exerciseID }
-        let counting = sets.filter { WorkoutAnalytics.counts($0.type) }
+        let counting = sets.filter(WorkoutAnalytics.counts)
         var repLine = counting.map { String($0.reps) }.joined(separator: " · ")
         // Fold a floored-average RIR onto the rep line when any counting set is tagged.
         let tagged = counting.compactMap(\.rir)
@@ -282,6 +286,7 @@ final class ExerciseDetailModel {
         guard let record = try await prRepo.personalBest(forExercise: exerciseID),
               record.weight > 0 else { return nil }
         return ExerciseDetailPB(topWeight: record.weight,
+                                loadConvention: record.loadConvention,
                                 reps: record.reps,
                                 estimatedOneRepMax: record.estimatedOneRepMax,
                                 date: record.achievedAt)

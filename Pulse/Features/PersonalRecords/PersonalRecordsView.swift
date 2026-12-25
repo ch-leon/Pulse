@@ -126,7 +126,7 @@ struct PersonalRecordsView: View {
                     Text(numeral(pr.weight))
                         .pulseStyle(.numeralXL)
                         .foregroundStyle(theme.onAccent)
-                    Text(unitSuffix)
+                    Text(unitSuffix + pr.loadConvention.weightSuffix)
                         .pulseStyle(.rowName)
                         .foregroundStyle(theme.onAccent.opacity(0.85))
                 }
@@ -136,7 +136,7 @@ struct PersonalRecordsView: View {
                     .pulseStyle(.numeralLG)
                     .foregroundStyle(theme.accent2)
             }
-            Text("EST. 1RM · \(WeightFormat.weight(pr.estimatedOneRepMax, unit: weightUnit))")
+            Text(WeightFormat.estimatedOneRepMax(pr.estimatedOneRepMax, convention: pr.loadConvention, unit: weightUnit))
                 .pulseStyle(.eyebrow)
                 .foregroundStyle(theme.onAccent.opacity(0.85))
                 .accessibilityIdentifier("pr.hero.est1rm")
@@ -170,7 +170,7 @@ struct PersonalRecordsView: View {
                     Text(numeral(pr.weight))
                         .pulseStyle(.numeralMD)
                         .foregroundStyle(theme.ink)
-                    Text(unitSuffix)
+                    Text(unitSuffix + pr.loadConvention.weightSuffix)
                         .pulseStyle(.microEmphasis)
                         .foregroundStyle(theme.inkSoft)
                 }
@@ -178,7 +178,7 @@ struct PersonalRecordsView: View {
                     .pulseStyle(.rowName)
                     .foregroundStyle(theme.accent2)
             }
-            Text("EST. 1RM · \(WeightFormat.weight(pr.estimatedOneRepMax, unit: weightUnit))")
+            Text(WeightFormat.estimatedOneRepMax(pr.estimatedOneRepMax, convention: pr.loadConvention, unit: weightUnit))
                 .pulseStyle(.eyebrow)
                 .foregroundStyle(theme.inkSoft)
                 .accessibilityIdentifier("pr.grid.est1rm")

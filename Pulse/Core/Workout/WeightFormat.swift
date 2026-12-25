@@ -25,6 +25,12 @@ enum WeightFormat {
         kg > 0 ? weight(kg, unit: unit) : "bodyweight"
     }
 
+    /// "EST. 1RM · 80 kg", plus "TOTAL" beside a per-hand or per-leg weight, whose
+    /// estimate covers both sides.
+    static func estimatedOneRepMax(_ kg: Double, convention: LoadConvention, unit: Units = .kg) -> String {
+        "EST. 1RM · \(weight(kg, unit: unit))" + (convention == .total ? "" : " TOTAL")
+    }
+
     /// "60 kg" — kg-fixed convenience for previews/fixtures that deliberately
     /// stay metric. Unit-aware surfaces use `weight(_:unit:)`.
     static func kg(_ weight: Double) -> String { Self.weight(weight, unit: .kg) }

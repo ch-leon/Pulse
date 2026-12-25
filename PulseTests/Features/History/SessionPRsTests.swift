@@ -50,4 +50,17 @@ final class SessionPRsTests: XCTestCase {
         let only = session(daysAgo: 1, sets: [(bench, 8, 60, .working)])
         XCTAssertEqual(SessionPRs.sessionIDsWithPRs(in: [only]), [only.id])
     }
+
+    func testLoggingTheSameLoadPerHandIsNotARecord() {
+        func bench(daysAgo: Int, _ weight: Double, _ convention: LoadConvention) -> WorkoutSession {
+            var s = session(daysAgo: daysAgo, sets: [(self.bench, 10, weight, .working)])
+            s.sets[0].loadConvention = convention
+            return s
+        }
+        let sessions = [bench(daysAgo: 9, 30, .perHand), bench(daysAgo: 6, 60, .total),
+                        bench(daysAgo: 3, 32.5, .perHand)]
+        XCTAssertEqual(SessionPRs.sessionIDsWithPRs(in: sessions), [sessions[0].id, sessions[2].id])
+        XCTAssertEqual(SessionPRs.count(in: sessions[1], allSessions: sessions), 0)
+        XCTAssertEqual(SessionPRs.count(in: sessions[2], allSessions: sessions), 1)
+    }
 }

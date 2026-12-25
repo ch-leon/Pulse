@@ -11,14 +11,14 @@ enum SessionPRs {
         // Best prior est-1RM per exercise, across sessions strictly before this one.
         var priorBest: [Exercise.ID: Double] = [:]
         for prior in allSessions where prior.startedAt < session.startedAt {
-            for set in prior.sets where WorkoutAnalytics.counts(set.type) {
+            for set in prior.sets where WorkoutAnalytics.counts(set) {
                 let oneRM = WorkoutAnalytics.estimatedOneRepMax(set)
                 priorBest[set.exerciseID] = max(priorBest[set.exerciseID] ?? 0, oneRM)
             }
         }
 
         var thisBest: [Exercise.ID: Double] = [:]
-        for set in session.sets where WorkoutAnalytics.counts(set.type) {
+        for set in session.sets where WorkoutAnalytics.counts(set) {
             let oneRM = WorkoutAnalytics.estimatedOneRepMax(set)
             thisBest[set.exerciseID] = max(thisBest[set.exerciseID] ?? 0, oneRM)
         }
@@ -46,7 +46,7 @@ enum SessionPRs {
             var groupBest: [Exercise.ID: Double] = [:]
             for session in byStart[start] ?? [] {
                 var isPR = false
-                for set in session.sets where WorkoutAnalytics.counts(set.type) {
+                for set in session.sets where WorkoutAnalytics.counts(set) {
                     let oneRM = WorkoutAnalytics.estimatedOneRepMax(set)
                     if oneRM > (priorBest[set.exerciseID] ?? 0) { isPR = true }
                     groupBest[set.exerciseID] = max(groupBest[set.exerciseID] ?? 0, oneRM)

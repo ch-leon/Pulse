@@ -16,7 +16,7 @@ final class PRMathTests: XCTestCase {
         XCTAssertEqual(epley1RM(weight: 80, reps: 0), 80, accuracy: 0.0001)
     }
 
-    func testBestEpleyExcludesWarmupAndFailure() {
+    func testBestEpleyExcludesWarmupAndSetsWithoutReps() {
         let sets = [set(12, 100, .warmup),   // excluded
                     set(10, 100, .working),  // 133.3
                     set(5,  120, .working),  // 140.0 <- best
@@ -36,5 +36,10 @@ final class PRMathTests: XCTestCase {
 
     func testWeightFormatEyebrowUppercase() {
         XCTAssertEqual(WeightFormat.eyebrow(weight: 60, reps: 10), "60 KG · 10 REPS")
+    }
+
+    func testEstimateSaysTotalOnlyBesideAPerSideWeight() {
+        XCTAssertEqual(WeightFormat.estimatedOneRepMax(80, convention: .total), "EST. 1RM · 80 kg")
+        XCTAssertEqual(WeightFormat.estimatedOneRepMax(80, convention: .perHand), "EST. 1RM · 80 kg TOTAL")
     }
 }
