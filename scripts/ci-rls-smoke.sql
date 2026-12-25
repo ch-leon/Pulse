@@ -1000,12 +1000,16 @@ begin
       (push || '{"started_at": null}',                             'Missing field: started_at'),
       (push || '{"started_at": "2026-01-31T18:00:00"}',            'need a date, a time and a UTC offset'),
       (push || '{"started_at": "2026-01-31"}',                     'need a date, a time and a UTC offset'),
+      (push || '{"ended_at": "2026-01-31T19:00:00"}',              'need a date, a time and a UTC offset'),
+      (push || '{"started_at": "0001-01-01T00:00:00+10:00", "ended_at": "0001-01-01T01:00:00+10:00"}',
+        'before the year 2000'),
       (push || '{"ended_at": "2026-01-31T17:00:00+10:00"}',        'within 24 hours after started_at'),
       (push || '{"ended_at": "2026-02-02T17:00:00+10:00"}',        'within 24 hours after started_at'),
       (push || jsonb_build_object('started_at', now(), 'ended_at', now() + interval '1 hour'), 'is in the future'),
       (push || '{"workout_id": "bbbbbbbb-0000-0000-0000-0000000000b0"}', 'You have no workout with the id'),
       (push - 'workout_id',                                        'needs a workout_id to count'),
-      ((push - 'workout_id') || '{"counts_toward_rotation": false}', 'needs a workout_id or a workout_name'),
+      ((push - 'workout_id') || '{"counts_toward_rotation": false, "workout_name": " "}',
+        'needs a workout_id or a workout_name'),
       (push || '{"sets": []}',                                     'at least one set'),
       (push || '{"sets": 3}',                                      'at least one set'),
       (jsonb_set(push, '{sets,1,wieght}', '1'),                    'Set 2: Unknown field: wieght'),
@@ -1055,12 +1059,18 @@ begin
     raise exception 'the workout was not saved as sent';
   end if;
 
-  -- The same workout under a new id, an id used for something else, and a half-saved one.
-  insert into sessions (id, user_id, workout_name, started_at)
-    values ('aaaaaaaa-0000-0000-0000-0000000000d1', auth.uid(), 'Half saved', '2026-01-30 08:00+00');
+  -- The same workout under a new id, one that overlaps, an id used for something else, and a
+  -- half-saved one.
+  insert into sessions (id, user_id, workout_name, started_at, ended_at) values
+    ('aaaaaaaa-0000-0000-0000-0000000000d1', auth.uid(), 'Half saved', '2026-01-30 08:00+00', '2026-01-30 09:00+00'),
+    ('aaaaaaaa-0000-0000-0000-0000000000d2', auth.uid(), 'Left open', '2026-01-20 08:00+00', '2026-01-30 12:00+00');
+  insert into session_sets (session_id, exercise_id, reps, weight, type, "order")
+    values ('aaaaaaaa-0000-0000-0000-0000000000d2', curl::uuid, 10, 20, 'working', 0);
   for bad in
     select * from (values
       (push || jsonb_build_object('id', gen_random_uuid()), 'overlaps with a saved workout: A workout'),
+      (push || jsonb_build_object('id', gen_random_uuid(), 'started_at', '2026-01-31T18:59:00+10:00',
+        'ended_at', '2026-01-31T20:00:00+10:00'), 'overlaps with a saved workout: A workout'),
       (push || '{"started_at": "2026-01-31T17:00:00+10:00"}', 'This id belongs to a workout that started at'),
       (push || '{"id": "aaaaaaaa-0000-0000-0000-0000000000d1", "started_at": "2026-01-30T18:00:00+10:00"}',
         'saved without its sets')
@@ -1075,6 +1085,18 @@ begin
       end if;
     end;
   end loop;
+
+  -- Neither the half-saved workout nor the one left open for days blocks these, and one can start as
+  -- another ends. Zero partial reps means none.
+  if not save_finished_workout(push || jsonb_build_object('id', gen_random_uuid(),
+       'started_at', '2026-01-30T18:00:00+10:00', 'ended_at', '2026-01-30T19:00:00+10:00'))
+     or not save_finished_workout(jsonb_set(push, '{sets,1,partial_reps}', '0') || jsonb_build_object(
+       'id', 'aaaaaaaa-0000-0000-0000-0000000000d3',
+       'started_at', '2026-01-31T19:00:00+10:00', 'ended_at', '2026-01-31T19:30:00+10:00'))
+     or exists (select 1 from session_sets where session_id = 'aaaaaaaa-0000-0000-0000-0000000000d3'
+       and partial_reps is not null) then
+    raise exception 'a workout that should fit was not saved as sent';
+  end if;
 
   -- B can't see it, and can train at the same time.
   perform set_config('request.jwt.claims', b_user, true);

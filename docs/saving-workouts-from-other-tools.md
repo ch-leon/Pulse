@@ -1,8 +1,8 @@
 # Saving workouts from other tools
 
 A script or assistant can save a finished workout to Pulse with one database function,
-`save_finished_workout`. The workout then shows in History, moves the rolling cycle on and
-feeds the next weight suggestion, as if it had been logged in the app.
+`save_finished_workout`. The workout then shows in History, can move the rolling cycle on, and
+feeds the next weight suggestion. It isn't added to Apple Health, because only the app can do that.
 
 It saves the whole workout or nothing. If something is wrong, the error says what, and which set.
 
@@ -29,8 +29,8 @@ It saves the whole workout or nothing. If something is wrong, the error says wha
 | `id` | Yes | A new UUID that you choose. Use the same one if you try again |
 | `workout_id` | To count toward the rotation | The workout in the library that was done |
 | `workout_name` | If there is no `workout_id` | The name to show in History. Otherwise the workout's own name is used |
-| `started_at`, `ended_at` | Yes | Date, time and UTC offset, at most 24 hours apart |
-| `counts_toward_rotation` | Yes | `true` moves the rolling cycle on to the next workout. `false` only records this one |
+| `started_at`, `ended_at` | Yes | Date, time and UTC offset, at most 24 hours apart and not in the future |
+| `counts_toward_rotation` | Yes | `true` ticks the workout off in the rolling cycle, if it's in the cycle and was done after the cycle began. `false` only records it |
 | `sets` | Yes | Every set, in the order it was done |
 
 ### Each set
@@ -40,24 +40,36 @@ It saves the whole workout or nothing. If something is wrong, the error says wha
 | `exercise_id` | Yes | The exercise |
 | `variation_id` | If the exercise has a usual variation | The variation that was done |
 | `machine_id` | No | The machine, if it's saved in Pulse for this exercise. Not for dumbbell variations |
-| `load_convention` | No | What the weight counts: `total`, `per_hand` or `per_leg`. Defaults to the machine's own setting, or `total` without a machine |
+| `load_convention` | No | What the weight counts: `total`, `per_hand` or `per_leg`. Best left out: it then follows the machine, or is `total` without one |
 | `type` | Yes | `working`, `warmup`, `dropset`, `failure` or `amrap` |
 | `reps` | Yes | Full reps |
 | `weight` | Yes | Kilograms, under 2000. Use 0 for none |
 | `rir` | No | Reps left in reserve |
-| `partial_reps` | No | Extra partial reps after the full ones |
-| `template_order` | No | The set's place in the planned workout, counting from 0. Leave it out for unplanned sets |
+| `partial_reps` | No | Extra partial reps after the full ones. 0 is the same as leaving it out |
+| `template_order` | No | The set's place in the planned workout, counting every set from 0. Supersets alternate between their exercises. Leave it out for unplanned sets |
 
 The next weight suggestion comes from the latest `working` sets with the same exercise, variation,
-machine and load type. Leaving out the machine starts a separate history.
+machine and load type, so each combination has its own history. Without a machine, the app looks for
+`total` unless the person picks another load type during the workout. Dumbbell weights sent as
+`per_hand` therefore aren't suggested by default.
 
 ## Trying again
 
 If you don't hear back, send the same workout with the same `id`. The function returns `true` when
 it saved the workout, and `false` when that `id` was already saved, in which case nothing changes.
 
-A workout that overlaps with another one is refused, so logging the same training in the app and in
-a tool doesn't count it twice.
+## Training that was also logged in the app
+
+The function refuses a workout that overlaps with a saved one, and gives that one's name, time and id.
+It can't see a workout that is still on the phone, and the app doesn't check for one saved by a tool.
+If both save the same training, both are kept and both count. So log each workout in one place, and
+let the app finish syncing before a tool saves anything.
+
+If the saved workout is the wrong one, ask the person before deleting it. Its sets go with it:
+
+```sql
+delete from public.sessions where id = '<its id>';
+```
 
 ## How to call it
 
@@ -67,7 +79,11 @@ refuses admin roles, which could mix up two people's data.
 **Over the API**, with that person's access token:
 
 ```
-POST /rest/v1/rpc/save_finished_workout
+POST https://<project>.supabase.co/rest/v1/rpc/save_finished_workout
+apikey: <the project's public key>
+Authorization: Bearer <the person's access token>
+Content-Type: application/json
+
 { "workout": { … } }
 ```
 
@@ -83,7 +99,7 @@ commit;
 
 ## Finding the ids
 
-Run these as the same person:
+Run these as the same person, in the same way:
 
 ```sql
 select id, name from public.workouts order by name;

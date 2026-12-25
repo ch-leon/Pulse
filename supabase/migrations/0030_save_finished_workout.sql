@@ -38,6 +38,7 @@ begin
     select * into session from jsonb_to_record(workout) as fields(
         id uuid, workout_id uuid, workout_name text, started_at timestamptz, ended_at timestamptz,
         counts_toward_rotation boolean);
+    session.workout_name := nullif(btrim(session.workout_name), '');
 
     -- One save at a time for each person, so a retry sees what the first try saved.
     perform pg_advisory_xact_lock(hashtextextended('save_finished_workout ' || owner, 0));
@@ -47,7 +48,7 @@ begin
         if earlier.started_at <> session.started_at then
             raise exception 'This id belongs to a workout that started at %', earlier.started_at;
         elsif not earlier.has_sets then
-            raise exception 'A workout with this id was saved without its sets. Delete it or use a new id';
+            raise exception 'A workout with this id was saved without its sets. Use a new id';
         end if;
         return false;
     end if;
@@ -56,14 +57,19 @@ begin
         raise exception 'ended_at must be within 24 hours after started_at';
     elsif session.ended_at > now() + interval '5 minutes' then
         raise exception 'ended_at is in the future';
+    elsif session.started_at < '2000-01-01T00:00:00Z' then
+        raise exception 'started_at is before the year 2000';
     end if;
-    select s.workout_name, s.started_at into earlier from public.sessions s
-    where s.user_id = owner and (s.started_at = session.started_at
-        or (s.started_at < session.ended_at and s.ended_at > session.started_at))
+    -- Leaves out workouts without sets, and ones left open for days before they were finished.
+    select s.id, s.workout_name, s.started_at into earlier from public.sessions s
+    where s.user_id = owner and exists (select 1 from public.session_sets ss where ss.session_id = s.id)
+        and (s.started_at = session.started_at
+            or (s.started_at < session.ended_at and s.ended_at > session.started_at
+                and s.ended_at <= s.started_at + interval '24 hours'))
     limit 1;
     if found then
-        raise exception 'This overlaps with a saved workout: %, started at %',
-            coalesce(earlier.workout_name, 'no name'), earlier.started_at;
+        raise exception 'This overlaps with a saved workout: %, started at %, id %',
+            coalesce(earlier.workout_name, 'no name'), earlier.started_at, earlier.id;
     end if;
 
     if session.workout_id is not null then
@@ -130,7 +136,7 @@ begin
                                              type, reps, weight, rir, partial_reps, template_order, "order")
             values (session.id, logged.exercise_id, logged.variation_id, logged.machine_id,
                     coalesce(logged.load_convention, machine_load, 'total'), logged.type, logged.reps,
-                    logged.weight, logged.rir, logged.partial_reps, logged.template_order, item_number - 1);
+                    logged.weight, logged.rir, nullif(logged.partial_reps, 0), logged.template_order, item_number - 1);
         exception when others then
             raise exception using errcode = sqlstate, message = format('Set %s: %s', item_number, sqlerrm);
         end;
