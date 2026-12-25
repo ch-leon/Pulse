@@ -21,31 +21,74 @@ struct DevCredentials {
 }
 #endif
 
-/// Restores an existing Supabase session at launch so RLS sees `auth.uid()`.
-/// In DEBUG builds it can additionally sign in the dev user from launch-
-/// environment credentials; in Release it never signs in on its own — with no
-/// stored session the app runs signed out until real onboarding lands (BAK-8).
-actor AuthGateway {
+/// The Supabase login. DEBUG builds can also sign in the dev user from launch-
+/// environment credentials when there is no usable login.
+actor AuthGateway: LoginRepository {
     private let client: SupabaseClient
 
     init(client: SupabaseClient) {
         self.client = client
     }
 
-    /// Idempotent. Returns the signed-in user id, or nil when signed out (no
-    /// stored session and no DEBUG dev credentials). Callers must tolerate the
-    /// signed-out state; repository calls fail with auth errors until sign-in.
-    @discardableResult
-    func ensureSignedIn() async throws -> UUID? {
-        if let session = try? await client.auth.session {
-            return session.user.id
+    nonisolated var hasStoredLogin: Bool { client.auth.currentSession != nil }
+
+    nonisolated var signOuts: AsyncStream<Void> {
+        let changes = client.auth.authStateChanges
+        return AsyncStream { continuation in
+            let task = Task {
+                for await change in changes where change.event == .signedOut { continuation.yield() }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func hasLogin() async -> Bool {
+        do {
+            _ = try await client.auth.session   // refreshes a login that has run out
+            return true
+        } catch {
+            // The client can keep a login that the server refuses, so having one isn't enough.
+            guard Self.needsSignIn(error) || !hasStoredLogin else { return true }
         }
         #if DEBUG
         if let dev = DevCredentials(environment: ProcessInfo.processInfo.environment) {
-            let session = try await client.auth.signIn(email: dev.email, password: dev.password)
-            return session.user.id
+            do {
+                try await signIn(email: dev.email, password: dev.password)
+                return true
+            } catch { print("[Supabase] dev sign-in failed: \(error)") }
         }
         #endif
-        return nil
+        return false
+    }
+
+    func signIn(email: String, password: String) async throws {
+        do {
+            _ = try await client.auth.signIn(email: email, password: password)
+        } catch {
+            print("[Supabase] sign-in failed: \(error)")
+            throw Self.loginError(for: error)
+        }
+    }
+
+    /// True when only signing in again can help. Anything else, such as no connection or
+    /// server trouble, can pass.
+    static func needsSignIn(_ error: Error) -> Bool {
+        guard let error = error as? AuthError else { return false }
+        return endedLoginCodes.contains(error.errorCode.rawValue)
+    }
+
+    /// https://supabase.com/docs/guides/auth/debugging/error-codes
+    private static let endedLoginCodes: Set = [
+        "session_not_found", "session_expired", "refresh_token_not_found",
+        "refresh_token_already_used", "user_not_found", "user_banned"]
+
+    static func loginError(for error: Error) -> LoginError {
+        if error is URLError { return .noConnection }
+        switch (error as? AuthError)?.errorCode.rawValue {
+        case "invalid_credentials": return .wrongDetails
+        case "over_request_rate_limit": return .tooManyTries
+        default: return .unavailable
+        }
     }
 }

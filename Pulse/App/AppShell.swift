@@ -14,7 +14,7 @@ struct AppShell: View {
     /// Today is the default/first tab. Its Start → callback launches the active
     /// flow. Launch arguments select a mock variant for UI tests.
     @State private var todayModel: TodayModel
-    /// Held for dev-user sign-in (`bootstrap()`); children resolve it from the environment.
+    /// Holds the login and the repositories; children resolve it from the environment.
     private let container: RepositoryContainer
     /// Mirrors the Today snapshot to the widget App Group (BAK-19).
     private let widgetWriter: WidgetSnapshotWriter
@@ -166,14 +166,14 @@ struct AppShell: View {
                         : FileMachinePhotoStore())
         .task {
             offerSavedSession()   // local, so the banner never waits for the network
-            await container.bootstrap()
-            // First, so a workout resumed straight away uses the right units.
-            try? await container.settings.load()
-            if let cycle = try? await container.rollingCycles.load() {
-                session.rotationWorkoutIDs = Set(cycle.workoutIDs)
-            }
-            await container.flushPending()   // BAK-32: drain any buffered session at launch
-            await recoverActiveSession()
+            await container.login.check()
+            if container.login.state == .signedIn { await loadAccount() }
+        }
+        .task { await container.login.watchForSignOuts() }
+        .onChange(of: container.login.state) { old, new in
+            guard old == .signedOut, new == .signedIn else { return }
+            offerSavedSession()
+            Task { await loadAccount() }
         }
         .onChange(of: todayModel.cycle) { _, cycle in
             session.rotationWorkoutIDs = Set(cycle?.workoutIDs ?? [])
@@ -183,6 +183,8 @@ struct AppShell: View {
             // Returning to the foreground is a good moment to retry a pending sync.
             if phase == .active {
                 Task {
+                    await container.login.check()
+                    guard container.login.state == .signedIn else { return }
                     if !container.settings.isLoaded { try? await container.settings.load() }
                     await container.flushPending()
                     await recoverActiveSession()
@@ -240,6 +242,12 @@ struct AppShell: View {
         if session.isActive && session.belongsToCurrentAccount {
             ActiveWorkoutFlowView(model: session)
                 .accessibilityIdentifier("activeFlow.root")
+        } else if container.login.state == .signedOut {
+            // Below the workout on purpose: a login that ends mid-workout doesn't
+            // interrupt it unless the phone no longer knows whose workout it is.
+            SignInView(login: container.login, hasUnfinishedWorkout: session.isActive)
+        } else if container.login.state == .checking {
+            theme.bg.ignoresSafeArea()
         } else {
             // A recovered session (BAK-265) rides above the tabs as a resume
             // prompt; resuming flips `session.isActive` and takes over full-screen.
@@ -268,6 +276,17 @@ struct AppShell: View {
                 }
                 .animation(.easeOut(duration: 0.28), value: resumable)
         }
+    }
+
+    /// Everything that needs a login, at launch and after signing in.
+    private func loadAccount() async {
+        // First, so a workout resumed straight away uses the right units.
+        try? await container.settings.load()
+        if let cycle = try? await container.rollingCycles.load() {
+            session.rotationWorkoutIDs = Set(cycle.workoutIDs)
+        }
+        await container.flushPending()   // BAK-32: drain any buffered session
+        await recoverActiveSession()
     }
 
     /// Offer the workout left on this device straight away. A finished one waits

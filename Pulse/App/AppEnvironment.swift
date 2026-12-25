@@ -47,9 +47,8 @@ final class RepositoryContainer {
     /// reads are per-account data and must not survive an account switch.
     private let readCache: OfflineReadCache?
 
-    /// Non-nil only on the Supabase path; `bootstrap()` restores the session
-    /// (and, in DEBUG, signs in the dev user from the launch environment).
-    private let authGateway: AuthGateway?
+    /// Decides between the tabs and the sign-in screen.
+    let login: LoginStore
 
     init(useMock: Bool) {
         // BAK-32: the active flow always writes through a BufferedSessionWriter so
@@ -133,7 +132,9 @@ final class RepositoryContainer {
                 writer.failAlways = URLError(.notConnectedToInternet)
             }
             baseWriter = writer
-            authGateway = nil
+            // `-uiTestSignedOut` starts on the sign-in screen.
+            login = LoginStore(repo: InMemoryLoginRepository(
+                signedIn: !CommandLine.arguments.contains("-uiTestSignedOut")))
             readCache = nil   // mock world stays undecorated + deterministic (BAK-236)
             // No-op on the mock path: Health reads as unavailable so the Today steps
             // tile stays hidden and UI-test layout is unaffected.
@@ -163,7 +164,7 @@ final class RepositoryContainer {
                 guard let workout = session.workoutID else { return false }
                 return try await ownsWorkout(workout, owner)
             })
-            authGateway = AuthGateway(client: client)
+            login = LoginStore(repo: AuthGateway(client: client))
             // BAK-236: content reads go through offline caching decorators —
             // remote-first, falling back to the last synced snapshot only on
             // offline-class failures. Writes through the same decorators drop
@@ -208,18 +209,6 @@ final class RepositoryContainer {
         let buffered = BufferedSessionWriter(wrapping: baseWriter, store: store, monitor: monitor)
         bufferedWriter = buffered
         sessionWriter = buffered
-    }
-
-    /// Restores/establishes the session on the Supabase path (no-op on mock).
-    /// Call once at launch. A signed-out result is tolerated — repository calls
-    /// fail with auth errors until real onboarding lands (BAK-8).
-    func bootstrap() async {
-        guard let authGateway else { return }
-        do {
-            if try await authGateway.ensureSignedIn() == nil {
-                print("[Supabase] no session (and no DEBUG dev credentials) — running signed out; data calls will fail until sign-in (BAK-8).")
-            }
-        } catch { print("[Supabase] dev sign-in failed: \(error)") }
     }
 
     /// Drains the offline buffer best-effort (BAK-32). Call on launch and on
