@@ -47,7 +47,8 @@ struct ProgramWriteRow: Encodable {
 
 struct WorkoutWriteRow: Encodable {
     let id: UUID
-    /// Left out when nil, so updating a workout can't move it to another program.
+    /// Nil when an existing workout is edited. Its program, order, days, rest and notes
+    /// are then left out, so the edit can't move it or undo a settings change.
     var programId: UUID?
     let name: String
     let weekdays: [Int]
@@ -60,11 +61,12 @@ struct WorkoutWriteRow: Encodable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
-        try c.encodeIfPresent(programId, forKey: .programId)
         try c.encode(name, forKey: .name)
+        try c.encode(targets, forKey: .targets)
+        guard let programId else { return }
+        try c.encode(programId, forKey: .programId)
         try c.encode(weekdays, forKey: .weekdays)
         try c.encode(order, forKey: .order)
-        try c.encode(targets, forKey: .targets)
         try c.encode(restSeconds, forKey: .restSeconds)   // null when nil
         try c.encode(notes, forKey: .notes)
     }

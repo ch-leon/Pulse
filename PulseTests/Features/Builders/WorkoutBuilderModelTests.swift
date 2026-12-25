@@ -417,6 +417,82 @@ final class WorkoutBuilderModelTests: XCTestCase {
         XCTAssertEqual(saved?.name, "Renamed")
     }
 
+    // MARK: Issue #110 — the settings sheet and unsaved edits
+
+    private func editor(of w: Workout, in store: MockStore) async throws -> WorkoutBuilderModel {
+        let workouts = InMemoryWorkoutRepository(store: store)
+        _ = try await workouts.saveWorkout(w)
+        let m = WorkoutBuilderModel(workoutID: w.id, catalog: InMemoryExerciseRepository(store: store),
+                                    workouts: workouts)
+        await m.load()
+        return m
+    }
+
+    private func settingsSheet(over m: WorkoutBuilderModel, in store: MockStore) async -> WorkoutSettingsModel {
+        let sheet = WorkoutSettingsModel(workoutID: m.workoutID,
+                                         workoutRepo: InMemoryWorkoutRepository(store: store),
+                                         scheduleRepo: InMemoryScheduleRepository(store: store),
+                                         folderRepo: InMemoryFolderRepository(store: store))
+        sheet.onChange = { m.apply($0) }
+        await sheet.load()
+        return sheet
+    }
+
+    func testTheSettingsSheetLeavesUnsavedEditsAlone() async throws {
+        let store = MockStore(seeded: true)
+        let m = try await editor(of: Workout(name: "Push", order: 0, exercises: [],
+                                             targets: [.chest, .back]), in: store)
+        m.name = "Push day"
+        m.items = BuilderSampleData.defaultWorkoutItems
+        m.toggleTarget(.back)        // unsaved: off
+        m.toggleTarget(.biceps)      // unsaved: on
+
+        let sheet = await settingsSheet(over: m, in: store)
+        await sheet.toggleTarget(.legs)
+        await sheet.toggleTarget(.chest)
+        await sheet.setRestSeconds(150)
+        await sheet.setNotes("Belt on")
+
+        XCTAssertEqual(m.name, "Push day")
+        XCTAssertEqual(m.items.count, BuilderSampleData.defaultWorkoutItems.count)
+        XCTAssertEqual(m.targets, [.biceps, .legs], "the sheet's changes, added to the ones made here")
+        await m.save()
+        let saved = store.allWorkouts.first { $0.id == m.workoutID }
+        XCTAssertEqual(saved?.name, "Push day")
+        XCTAssertEqual(saved.map { Set($0.targets) }, [.biceps, .legs])
+        XCTAssertEqual(saved?.restSeconds, 150)
+        XCTAssertEqual(saved?.notes, "Belt on")
+    }
+
+    /// The editor can hold older settings, for example when notes were still being saved
+    /// as it opened.
+    func testSavingTheEditorDoesNotPutOldSettingsBack() async throws {
+        let store = MockStore(seeded: true)
+        let m = try await editor(of: Workout(name: "Push", weekdays: [1], order: 4, exercises: [],
+                                             restSeconds: 90, notes: "Old"), in: store)
+        let workouts = InMemoryWorkoutRepository(store: store)
+        for setting: WorkoutSetting in [.notes("New"), .restSeconds(nil), .weekdays([3])] {
+            try await workouts.saveSetting(setting, for: m.workoutID)
+        }
+        m.name = "Push day"
+        await m.save()
+        let saved = store.allWorkouts.first { $0.id == m.workoutID }
+        XCTAssertEqual(saved?.name, "Push day")
+        XCTAssertEqual(saved?.notes, "New")
+        XCTAssertNil(saved?.restSeconds)
+        XCTAssertEqual(saved?.weekdays, [3])
+        XCTAssertEqual(saved?.order, 4)
+    }
+
+    /// The screen asks to load each time it appears, for example after switching tabs.
+    func testComingBackToTheEditorKeepsUnsavedEdits() async throws {
+        let store = MockStore(seeded: true)
+        let m = try await editor(of: Workout(name: "Push", order: 0, exercises: []), in: store)
+        m.name = "Push day"
+        await m.load()
+        XCTAssertEqual(m.name, "Push day")
+    }
+
     // BAK-69 — per-exercise tempo capture + draft round-trip.
     func testUpdateTempoSetsAndClears() {
         let model = makeModel()

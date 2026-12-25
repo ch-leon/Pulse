@@ -6,8 +6,9 @@ protocol WorkoutRepository {
     func fetchWorkouts() async throws -> [Workout]
     func fetchWorkout(id: Workout.ID) async throws -> Workout?
     func todaysWorkout(on date: Date) async throws -> Workout?
-    /// Saves the whole workout. A new one joins the active program; an existing one
-    /// stays in the program it is already in.
+    /// Saves a workout's name, targets and exercises. A new workout is saved whole and
+    /// joins the active program. An existing one keeps its program, order, days, rest
+    /// and notes; `saveSetting` changes those.
     func saveWorkout(_ workout: Workout) async throws -> Workout
     /// Saves one setting and leaves the rest of the workout alone, exercises included.
     /// Throws if the workout no longer exists.

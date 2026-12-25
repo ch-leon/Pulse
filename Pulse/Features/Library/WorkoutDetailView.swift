@@ -46,8 +46,11 @@ struct WorkoutDetailView: View {
                     .accessibilityIdentifier("workoutDetail.edit")
             }
         }
-        .sheet(isPresented: $showSettings, onDismiss: { Task { await model.load() } }) {
+        .sheet(isPresented: $showSettings, onDismiss: {
+            if model.loadState == .error { Task { await model.load() } }
+        }) {
             WorkoutSettingsSheet(model: settingsModel(), title: model.title,
+                                 onChange: { model.apply($0) },
                                  onDeleted: { dismiss() })
                 .environment(theme).presentationDetents([.large])
         }

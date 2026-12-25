@@ -21,13 +21,9 @@ final class WorkoutBuilderModel {
     var catalogError: String? = nil
 
     let workoutID: Workout.ID
-    /// Preserved verbatim across an in-place save (these are edited elsewhere — the
-    /// recurring weekdays on WorkoutDetail, the order by the library). The editor
-    /// only changes name / targets / exercises.
-    private var weekdays: [Int] = []
-    private var order: Int = 0
-    private var restSeconds: Int? = nil   // preserved across save (edited in the Settings sheet)
-    private var notes: String = ""        // preserved across save (edited in the Settings sheet)
+    /// The workout as stored, without the edits made here. The editor only changes the
+    /// name, targets and exercises.
+    private var stored: Workout?
     private let catalogRepo: any ExerciseRepository
     private let workoutRepo: any WorkoutRepository
 
@@ -43,23 +39,33 @@ final class WorkoutBuilderModel {
 
     /// Hydrates the editor from the persisted workout. The wizard creates an empty
     /// workout first, so on first open this loads the wizard's name/targets and an
-    /// empty exercise list; for edit it loads the full graph.
+    /// empty exercise list; for edit it loads the full graph. Loading again would drop
+    /// unsaved edits, so it happens once, or until it works.
     func load() async {
+        guard loadState != .loaded else { return }
         loadState = .loading
         guard let w = try? await workoutRepo.fetchWorkout(id: workoutID) else {
             loadState = .error; return
         }
+        stored = w
         name = w.name
         targets = Set(w.targets)
-        weekdays = w.weekdays
-        order = w.order
-        restSeconds = w.restSeconds
-        notes = w.notes
         items = w.exercises.map {
             BuilderExercise(exercise: $0.exercise, variationID: $0.variationID,
                             supersetGroup: $0.supersetGroup, tempo: $0.tempo, sets: $0.sets)
         }
         loadState = .loaded
+    }
+
+    /// Takes in a change made in the settings sheet, which stores it itself. Targets can
+    /// be edited here too, so only those the sheet added or removed change.
+    func apply(_ setting: WorkoutSetting) {
+        guard let before = stored else { return }
+        if case .targets(let chosen) = setting {
+            targets.subtract(Set(before.targets).subtracting(chosen))
+            targets.formUnion(Set(chosen).subtracting(before.targets))
+        }
+        stored?.apply(setting)
     }
 
     var totalSets: Int { items.reduce(0) { $0 + $1.sets.count } }
@@ -227,18 +233,19 @@ final class WorkoutBuilderModel {
         if targets.contains(m) { targets.remove(m) } else { targets.insert(m) }
     }
 
-    /// The draft persisted by `save()` — rebuilds the SAME workout (id, weekdays,
-    /// order preserved) so an in-place save never changes identity or scheduling.
+    /// The draft persisted by `save()`: the stored workout with the edits made here, so
+    /// an in-place save never changes its identity or settings.
     /// Targets are emitted in canonical `MuscleGroup.allCases` order.
     func makeDraft() -> Workout {
         let workoutExercises = items.map {
             WorkoutExercise(exercise: $0.exercise, variationID: $0.variationID,
                             supersetGroup: $0.supersetGroup, tempo: $0.tempo, sets: $0.sets)
         }
-        return Workout(id: workoutID, name: name, weekdays: weekdays, order: order,
-                       exercises: workoutExercises,
-                       targets: MuscleGroup.allCases.filter { targets.contains($0) },
-                       restSeconds: restSeconds, notes: notes)
+        var draft = stored ?? Workout(id: workoutID, name: name, order: 0, exercises: [])
+        draft.name = name
+        draft.exercises = workoutExercises
+        draft.targets = MuscleGroup.allCases.filter { targets.contains($0) }
+        return draft
     }
 
     /// Until the workout has loaded the draft is empty, and saving replaces the

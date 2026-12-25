@@ -41,6 +41,42 @@ final class WorkoutDetailModelTests: XCTestCase {
         XCTAssertEqual(started?.id, w.id)
     }
 
+    // Issue #110: started straight after closing the settings sheet.
+    func testStartUsesASettingChangedAMomentAgo() async {
+        let w = workout([legExtension(reps: [10])])
+        var started: Workout?
+        let model = WorkoutDetailModel(workoutID: w.id, title: "Legs B",
+                                       workoutRepo: FakeWorkoutRepository(workouts: [w]),
+                                       onStart: { started = $0 })
+        await model.load()
+        model.apply(.restSeconds(150))
+        model.apply(.notes("Belt on"))
+        model.start()
+        XCTAssertEqual(started?.restSeconds, 150)
+        XCTAssertEqual(started?.notes, "Belt on")
+        XCTAssertEqual(started?.exercises, w.exercises)
+    }
+
+    // The screen loads again after an edit. Until then it holds the old exercises.
+    func testStartWaitsWhileTheWorkoutLoadsAgain() async {
+        let w = workout([legExtension(reps: [10])])
+        let repo = PausedWorkouts(workout: w)
+        var started = 0
+        let model = WorkoutDetailModel(workoutID: w.id, title: "Legs B", workoutRepo: repo,
+                                       onStart: { _ in started += 1 })
+        await model.load()
+        XCTAssertTrue(model.canStart)
+        repo.isPaused = true
+        let reload = Task { await model.load() }
+        while repo.waiting == nil { await Task.yield() }
+        XCTAssertFalse(model.canStart)
+        model.start()
+        XCTAssertEqual(started, 0)
+        repo.waiting?.resume()
+        await reload.value
+        XCTAssertTrue(model.canStart)
+    }
+
     func testEmptyWorkoutDisablesStart() async {
         let w = workout([])
         let repo = FakeWorkoutRepository(workouts: [w])
@@ -90,4 +126,23 @@ final class WorkoutDetailModelTests: XCTestCase {
         await model.load()
         XCTAssertEqual(model.rows.first?.variationName, "Hammer Strength")
     }
+}
+
+/// Holds a fetch until the test lets it go.
+@MainActor
+private final class PausedWorkouts: WorkoutRepository {
+    let workout: Workout
+    var isPaused = false
+    var waiting: CheckedContinuation<Void, Never>?
+    init(workout: Workout) { self.workout = workout }
+
+    func fetchWorkout(id: Workout.ID) async throws -> Workout? {
+        if isPaused { await withCheckedContinuation { waiting = $0 } }
+        return workout
+    }
+    func fetchWorkouts() async throws -> [Workout] { [workout] }
+    func todaysWorkout(on date: Date) async throws -> Workout? { nil }
+    func saveWorkout(_ workout: Workout) async throws -> Workout { workout }
+    func saveSetting(_ setting: WorkoutSetting, for id: Workout.ID) async throws {}
+    func deleteWorkout(id: Workout.ID) async throws {}
 }

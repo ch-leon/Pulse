@@ -40,4 +40,27 @@ final class WorkoutSettingsUITests: XCTestCase {
         overflow.tap()                                       // → settings sheet
         XCTAssertTrue(app.staticTexts["settings.rest.value"].waitForExistence(timeout: 5))
     }
+
+    // Issue #110: closing the sheet used to reload the workout over unsaved edits.
+    func testClosingSettingsKeepsAnUnsavedName() {
+        let app = launch()
+        let push = app.buttons["workout.Push"]
+        XCTAssertTrue(push.waitForExistence(timeout: 5))
+        push.tap()
+        app.buttons["workoutDetail.edit"].tap()
+        let name = app.textFields["workout-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("7")                                   // a digit isn't autocorrected
+        let edited = name.value as? String
+        XCTAssertNotEqual(edited, "Push")
+
+        app.buttons["builder-overflow"].tap()
+        let more = app.buttons["settings.rest.stepper.inc"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        app.buttons["sheet-close"].tap()
+        XCTAssertTrue(app.staticTexts["settings.rest.value"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, edited)
+    }
 }

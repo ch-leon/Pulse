@@ -34,8 +34,9 @@ final class WorkoutDetailModel {
         self.onStart = onStart
     }
 
-    /// Start is available only once the workout has loaded with ≥1 exercise.
-    var canStart: Bool { workout?.exercises.isEmpty == false }
+    /// Start is available only once the workout has loaded with ≥1 exercise. While it
+    /// loads again, after an edit, the copy held here is the old one.
+    var canStart: Bool { loadState == .loaded && workout?.exercises.isEmpty == false }
 
     func load() async {
         loadState = .loading
@@ -50,6 +51,10 @@ final class WorkoutDetailModel {
             workout = nil; rows = []; loadState = .error
         }
     }
+
+    /// Takes in a change made in the settings sheet, which stores it itself, so a workout
+    /// started straight away uses it.
+    func apply(_ setting: WorkoutSetting) { workout?.apply(setting) }
 
     func start() {
         guard let workout, canStart else { return }
