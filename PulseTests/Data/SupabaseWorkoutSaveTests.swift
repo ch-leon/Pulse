@@ -5,11 +5,11 @@ import XCTest
 import FoundationNetworking
 #endif
 
-/// Issue #107: what the live repository sends when a workout is saved. An existing
-/// workout is updated without naming a program; only a new one is given a program.
+/// Issues #107 and #110: what the live repository sends when a workout is saved. An
+/// existing workout keeps its program and settings; only a new one is sent whole.
 @MainActor
 final class SupabaseWorkoutSaveTests: XCTestCase {
-    private let workout = Workout(name: "Push", order: 0, exercises: [])
+    private let workout = Workout(name: "Push", weekdays: [2], order: 0, exercises: [], notes: "Belt on")
     private let active = UUID()
 
     override func tearDown() async throws { WorkoutRequests.shared.reset() }
@@ -31,11 +31,12 @@ final class SupabaseWorkoutSaveTests: XCTestCase {
         let writes = WorkoutRequests.shared.writes(to: "workouts")
         XCTAssertEqual(writes.map(\.method), ["PATCH"])
         XCTAssertEqual(writes.first?.body["name"] as? String, "Push")
+        XCTAssertEqual(writes.first.map { Set($0.body.keys) }, ["id", "name"],
+                       "neither the program nor the settings")
         XCTAssertEqual(writes.first?.query.contains("id=eq.\(workout.id)"), true, "only this workout")
         let cleared = WorkoutRequests.shared.writes(to: "workout_exercises")
         XCTAssertEqual(cleared.map(\.method), ["DELETE"])
         XCTAssertEqual(cleared.first?.query.contains("workout_id=eq.\(workout.id)"), true, "only its exercises")
-        XCTAssertNil(writes.first?.body["program_id"])
     }
 
     func testANewWorkoutJoinsTheActiveProgram() async throws {
@@ -43,6 +44,8 @@ final class SupabaseWorkoutSaveTests: XCTestCase {
         let writes = WorkoutRequests.shared.writes(to: "workouts")
         XCTAssertEqual(writes.map(\.method), ["PATCH", "POST"])
         XCTAssertEqual((writes.last?.body["program_id"] as? String).flatMap(UUID.init(uuidString:)), active)
+        XCTAssertEqual(writes.last?.body["weekdays"] as? [Int], [2])
+        XCTAssertEqual(writes.last?.body["notes"] as? String, "Belt on")
     }
 
     func testASettingIsSentByItself() async throws {

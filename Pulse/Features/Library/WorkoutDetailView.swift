@@ -42,12 +42,15 @@ struct WorkoutDetailView: View {
                     .accessibilityIdentifier("workoutDetail.settings")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Edit") { onEdit(model.workoutID) }
+                Button("Edit") { model.editorOpened(); onEdit(model.workoutID) }
                     .accessibilityIdentifier("workoutDetail.edit")
             }
         }
-        .sheet(isPresented: $showSettings, onDismiss: { Task { await model.load() } }) {
+        .sheet(isPresented: $showSettings, onDismiss: {
+            if model.loadState != .loaded { Task { await model.load() } }
+        }) {
             WorkoutSettingsSheet(model: settingsModel(), title: model.title,
+                                 onChange: { model.apply($0) },
                                  onDeleted: { dismiss() })
                 .environment(theme).presentationDetents([.large])
         }
@@ -101,7 +104,7 @@ struct WorkoutDetailView: View {
             .disabled(!model.canStart)
             .accessibilityIdentifier("workoutDetail.start")
 
-            if model.loadState == .loaded && !model.canStart {
+            if model.loadState == .loaded && model.rows.isEmpty {
                 Text("This workout has no exercises yet.")
                     .pulseStyle(.footnote).foregroundStyle(theme.inkSoft)
             }

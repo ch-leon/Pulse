@@ -34,21 +34,53 @@ final class WorkoutDetailModel {
         self.onStart = onStart
     }
 
+    /// How often the editor was opened, and how often it had been when the copy held here
+    /// was asked for. If they differ, that copy may be old.
+    private var editorVisits = 0
+    private var loadedVisits = 0
+    /// Loads can overlap, and only the newest one counts.
+    private var loads = 0
+    /// Changes made in the settings sheet before the workout had loaded. The copy on its
+    /// way may not have them yet.
+    private var earlyChanges: [WorkoutSetting] = []
+
     /// Start is available only once the workout has loaded with ≥1 exercise.
-    var canStart: Bool { workout?.exercises.isEmpty == false }
+    var canStart: Bool { loadedVisits == editorVisits && workout?.exercises.isEmpty == false }
 
     func load() async {
         loadState = .loading
+        let visits = editorVisits
+        loads += 1
+        let load = loads
         do {
-            guard let w = try await workoutRepo.fetchWorkout(id: workoutID) else {
+            let fetched = try await workoutRepo.fetchWorkout(id: workoutID)
+            guard load == loads else { return }
+            guard var w = fetched else {
                 workout = nil; rows = []; loadState = .error; return
             }
+            earlyChanges.forEach { w.apply($0) }
+            earlyChanges = []
+            loadedVisits = visits
             workout = w
             rows = w.exercises.map(Self.row)
             loadState = .loaded
         } catch {
+            guard load == loads else { return }
             workout = nil; rows = []; loadState = .error
         }
+    }
+
+    /// Takes in a change made in the settings sheet, which stores it itself, so a workout
+    /// started straight away uses it.
+    func apply(_ setting: WorkoutSetting) {
+        workout?.apply(setting)
+        if loadState != .loaded { earlyChanges.append(setting) }
+    }
+
+    /// Start waits for the workout to load again after the editor has been open.
+    func editorOpened() {
+        editorVisits += 1
+        earlyChanges = []   // the editor's own settings sheet can change them again
     }
 
     func start() {

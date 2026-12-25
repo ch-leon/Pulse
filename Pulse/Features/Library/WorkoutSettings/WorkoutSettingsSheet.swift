@@ -13,7 +13,10 @@ struct WorkoutSettingsSheet: View {
     @State private var schedulePicked = Date()
     @State private var confirmDelete = false
 
-    init(model: WorkoutSettingsModel, title: String, onDeleted: @escaping () -> Void = {}) {
+    init(model: WorkoutSettingsModel, title: String,
+         onChange: @escaping (WorkoutSetting) -> Void = { _ in },
+         onDeleted: @escaping () -> Void = {}) {
+        model.onChange = onChange
         _model = State(initialValue: model)
         self.title = title
         self.onDeleted = onDeleted
