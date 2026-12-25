@@ -114,7 +114,13 @@ final class RepositoryContainer {
             positions = InMemoryPositionRepository(store: mockStore)
             coverage = InMemoryCoverageRepository(preferences: coveragePreferences)
             user = InMemoryUserRepository()
-            settings = SettingsStore(repo: InMemorySettingsRepository())
+            // `-uiTestLongRest` keeps a rest from ending while a slow machine is still
+            // working through a test's steps on the rest screen.
+            var trainingSettings = UserSettings.default
+            if CommandLine.arguments.contains("-uiTestLongRest") {
+                trainingSettings.defaultRestSeconds = 3600
+            }
+            settings = SettingsStore(repo: InMemorySettingsRepository(initial: trainingSettings))
             // `-uiTestSaveFail` makes the first save throw so the summary's
             // save-failure + retry path (BAK-31) is exercisable from a UI test.
             // `-uiTestOffline` makes every save throw a connectivity error so the
