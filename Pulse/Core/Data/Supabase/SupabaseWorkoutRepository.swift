@@ -81,10 +81,12 @@ struct SupabaseWorkoutRepository: WorkoutRepository {
             .from("programs").select("id,is_active").order("created_at")
             .execute().value
         if let program = rows.first(where: \.isActive) ?? rows.first { return program.id }
-        let starter = Program.starter()
-        try await client.from("programs").insert(ProgramWriteRow(
-            id: starter.id, userId: try await client.auth.session.user.id, name: starter.name,
-            weeks: starter.weeks, isActive: starter.isActive)).execute()
+        // Uses the person's own id, so two devices doing this at once still make one program.
+        let userID = try await client.auth.session.user.id
+        let starter = Program.starter(id: userID)
+        try await client.from("programs").upsert(ProgramWriteRow(
+            id: starter.id, userId: userID, name: starter.name, weeks: starter.weeks,
+            isActive: starter.isActive), onConflict: "id", ignoreDuplicates: true).execute()
         return starter.id
     }
 }

@@ -91,6 +91,25 @@ final class CreateWizardModelTests: XCTestCase {
         XCTAssertTrue(root.workouts.contains { $0.id == id })
     }
 
+    /// Issue #147.
+    func testANewAccountFindsItsFirstWorkoutInTheLibrary() async throws {
+        let store = MockStore(seeded: false)
+        let workouts = InMemoryWorkoutRepository(store: store)
+        let folders = InMemoryFolderRepository(store: store)
+        let m = CreateWizardModel(workouts: workouts, folders: folders)
+        m.name = "Push"
+        let created = await m.create()
+        let id = try XCTUnwrap(created)
+
+        let library = LibraryModel(folders: folders, sessionRepo: InMemorySessionRepository(store: store),
+                                   workoutRepo: workouts, exerciseRepo: InMemoryExerciseRepository(store: store),
+                                   prRepo: InMemoryPRRepository(store: store))
+        await library.load()
+        XCTAssertFalse(library.isAllEmpty)
+        XCTAssertEqual(library.topWorkouts.map(\.id), [id])
+        XCTAssertEqual(library.topPrograms.map { $0.workouts.map(\.id) }, [[id]])
+    }
+
     func testCreateSurfacesErrorOnFailure() async {
         let store = MockStore(seeded: true)
         store.forceError = true

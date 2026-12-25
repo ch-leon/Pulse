@@ -59,10 +59,27 @@ final class SupabaseWorkoutSaveTests: XCTestCase {
         XCTAssertEqual(programs.map(\.method), ["POST"], "one program for both")
         let program = try XCTUnwrap(programs.first?.body)
         XCTAssertEqual(program["is_active"] as? Bool, true)
-        XCTAssertNotNil(program["user_id"])
+        XCTAssertEqual(program["id"] as? String, program["user_id"] as? String, "the same one on every device")
+        XCTAssertEqual(programs.first?.prefer?.contains("resolution=ignore-duplicates"), true)
         let inserted = WorkoutRequests.shared.writes(to: "workouts").filter { $0.method == "POST" }
         XCTAssertEqual(inserted.map { $0.body["name"] as? String }, ["Push", "Pull"])
         XCTAssertEqual(Set(inserted.map { $0.body["program_id"] as? String }), [program["id"] as? String])
+    }
+
+    func testTryingAgainAfterAFailedFirstSaveUsesTheSameProgram() async throws {
+        let repo = try repository(stored: false, hasPrograms: false)
+        WorkoutRequests.shared.refuseNextWorkout()
+        do {
+            _ = try await repo.saveWorkout(workout)
+            XCTFail("expected an error")
+        } catch { /* expected */ }
+        _ = try await repo.saveWorkout(workout)
+
+        let programs = WorkoutRequests.shared.writes(to: "programs")
+        XCTAssertEqual(programs.count, 1)
+        let inserted = WorkoutRequests.shared.writes(to: "workouts").filter { $0.method == "POST" }
+        XCTAssertEqual(inserted.map { $0.body["program_id"] as? String },
+                       Array(repeating: programs.first?.body["id"] as? String, count: 2))
     }
 
     func testASettingIsSentByItself() async throws {
@@ -88,6 +105,7 @@ private final class WorkoutRequests: @unchecked Sendable {
         let method: String
         let table: String
         let query: String
+        let prefer: String?
         let body: [String: Any]
     }
 
@@ -96,12 +114,16 @@ private final class WorkoutRequests: @unchecked Sendable {
     private var requests: [Request] = []
     private var storedWorkout: UUID?
     private var programs: [(id: UUID, isActive: Bool)] = []
+    private var refusesWorkout = false
+
+    func refuseNextWorkout() { lock.withLock { refusesWorkout = true } }
 
     func reset(storedWorkout: UUID? = nil, programs: [(id: UUID, isActive: Bool)] = []) {
         lock.withLock {
             requests = []
             self.storedWorkout = storedWorkout
             self.programs = programs
+            refusesWorkout = false
         }
     }
 
@@ -109,13 +131,16 @@ private final class WorkoutRequests: @unchecked Sendable {
         lock.withLock { requests.filter { $0.method != "GET" && (table == nil || $0.table == table) } }
     }
 
-    /// Records the request and returns the rows to answer with.
-    func answer(_ request: Request) -> String {
+    /// Records the request and returns the rows to answer with, or nil to refuse it.
+    func answer(_ request: Request) -> String? {
         lock.withLock {
             requests.append(request)
             switch (request.method, request.table) {
             case ("PATCH", "workouts"):
                 return storedWorkout.map { "[{\"id\":\"\($0.uuidString)\"}]" } ?? "[]"
+            case ("POST", "workouts") where refusesWorkout:
+                refusesWorkout = false
+                return nil
             case ("GET", "programs"):
                 return "[" + programs.map { "{\"id\":\"\($0.id.uuidString)\",\"is_active\":\($0.isActive)}" }
                     .joined(separator: ",") + "]"
@@ -141,11 +166,11 @@ private final class WorkoutRequestProtocol: URLProtocol {
         let body = (try? JSONSerialization.jsonObject(with: bodyData())) as? [String: Any] ?? [:]
         let rows = WorkoutRequests.shared.answer(.init(
             method: request.httpMethod ?? "GET", table: url.lastPathComponent,
-            query: url.query ?? "", body: body))
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+            query: url.query ?? "", prefer: request.value(forHTTPHeaderField: "Prefer"), body: body))
+        let response = HTTPURLResponse(url: url, statusCode: rows == nil ? 400 : 200, httpVersion: nil,
                                        headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(rows.utf8))
+        client?.urlProtocol(self, didLoad: Data((rows ?? #"{"message":"refused"}"#).utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 

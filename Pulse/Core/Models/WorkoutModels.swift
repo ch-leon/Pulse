@@ -153,9 +153,9 @@ struct Program: Codable, Equatable, Identifiable {
 
 extension Program {
     /// Every workout belongs to a program, so this one is created along with the first
-    /// workout of a new account.
-    static func starter() -> Program {
-        Program(name: "My program", weeks: 8, isActive: true, workouts: [])
+    /// workout of a new account. One word, because History shortens longer names to initials.
+    static func starter(id: Program.ID = UUID()) -> Program {
+        Program(id: id, name: "Training", weeks: 8, isActive: true, workouts: [])
     }
 
     /// "Push / Pull / Legs" → "PPL"; single-word names return themselves.
