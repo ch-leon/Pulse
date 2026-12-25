@@ -14,8 +14,9 @@ final class SupabaseWorkoutSaveTests: XCTestCase {
 
     override func tearDown() async throws { WorkoutRequests.shared.reset() }
 
-    private func repository(stored: Bool) throws -> SupabaseWorkoutRepository {
-        WorkoutRequests.shared.reset(storedWorkout: stored ? workout.id : nil, activeProgram: active)
+    private func repository(stored: Bool, hasPrograms: Bool = true) throws -> SupabaseWorkoutRepository {
+        WorkoutRequests.shared.reset(storedWorkout: stored ? workout.id : nil,
+                                     programs: hasPrograms ? [(UUID(), false), (active, true)] : [])
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [WorkoutRequestProtocol.self]
         let url = try XCTUnwrap(URL(string: "https://workout-test.invalid"))
@@ -43,6 +44,22 @@ final class SupabaseWorkoutSaveTests: XCTestCase {
         let writes = WorkoutRequests.shared.writes(to: "workouts")
         XCTAssertEqual(writes.map(\.method), ["PATCH", "POST"])
         XCTAssertEqual((writes.last?.body["program_id"] as? String).flatMap(UUID.init(uuidString:)), active)
+    }
+
+    /// Issue #147: a new account has no program, and a workout can't be stored without one.
+    func testTheFirstWorkoutsShareANewProgram() async throws {
+        let repo = try repository(stored: false, hasPrograms: false)
+        _ = try await repo.saveWorkout(workout)
+        _ = try await repo.saveWorkout(Workout(name: "Pull", order: 0, exercises: []))
+
+        let programs = WorkoutRequests.shared.writes(to: "programs")
+        XCTAssertEqual(programs.map(\.method), ["POST"], "one program for both")
+        let program = try XCTUnwrap(programs.first?.body)
+        XCTAssertEqual(program["is_active"] as? Bool, true)
+        XCTAssertNotNil(program["user_id"])
+        let inserted = WorkoutRequests.shared.writes(to: "workouts").filter { $0.method == "POST" }
+        XCTAssertEqual(inserted.map { $0.body["name"] as? String }, ["Push", "Pull"])
+        XCTAssertEqual(Set(inserted.map { $0.body["program_id"] as? String }), [program["id"] as? String])
     }
 
     func testASettingIsSentByItself() async throws {
@@ -75,13 +92,13 @@ private final class WorkoutRequests: @unchecked Sendable {
     private let lock = NSLock()
     private var requests: [Request] = []
     private var storedWorkout: UUID?
-    private var activeProgram: UUID?
+    private var programs: [(id: UUID, isActive: Bool)] = []
 
-    func reset(storedWorkout: UUID? = nil, activeProgram: UUID? = nil) {
+    func reset(storedWorkout: UUID? = nil, programs: [(id: UUID, isActive: Bool)] = []) {
         lock.withLock {
             requests = []
             self.storedWorkout = storedWorkout
-            self.activeProgram = activeProgram
+            self.programs = programs
         }
     }
 
@@ -97,8 +114,13 @@ private final class WorkoutRequests: @unchecked Sendable {
             case ("PATCH", "workouts"):
                 return storedWorkout.map { "[{\"id\":\"\($0.uuidString)\"}]" } ?? "[]"
             case ("GET", "programs"):
-                return "[{\"id\":\"\(UUID().uuidString)\",\"is_active\":false},"
-                    + "{\"id\":\"\((activeProgram ?? UUID()).uuidString)\",\"is_active\":true}]"
+                return "[" + programs.map { "{\"id\":\"\($0.id.uuidString)\",\"is_active\":\($0.isActive)}" }
+                    .joined(separator: ",") + "]"
+            case ("POST", "programs"):
+                if let id = (request.body["id"] as? String).flatMap(UUID.init(uuidString:)) {
+                    programs.append((id, request.body["is_active"] as? Bool ?? false))
+                }
+                return "[]"
             default:
                 return "[]"
             }

@@ -76,6 +76,16 @@ final class InMemoryCatalogRepositoriesTests: XCTestCase {
         XCTAssertEqual(store.programs.map { $0.workouts.map(\.name) }, [["Push day"], ["Pull"]])
     }
 
+    // Issue #147: a new account has no program for its first workouts to join.
+    func testTheFirstWorkoutsShareANewProgram() async throws {
+        let store = MockStore(seeded: false)
+        let repo = InMemoryWorkoutRepository(store: store)
+        _ = try await repo.saveWorkout(Workout(name: "Push", order: 0, exercises: []))
+        _ = try await repo.saveWorkout(Workout(name: "Pull", order: 0, exercises: []))
+        XCTAssertEqual(store.programs.map { $0.workouts.map(\.name) }, [["Push", "Pull"]])
+        XCTAssertEqual(store.programs.first?.isActive, true)
+    }
+
     func testAlternativesAreSameMuscleAndExcludeSelf() async throws {
         let repo = InMemoryExerciseRepository(store: MockStore())
         let bench = SampleData.exercises.first { $0.name == "Bench Press" }!
