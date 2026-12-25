@@ -2,6 +2,54 @@
 
 Append-only log of merges and holds. Most recent first.
 
+## 2026-12-25 — MERGED — Stop two false alarms in the build (PR #155)
+
+[PR 155](https://github.com/ch-leon/Pulse/pull/155) closes #150 and #153. High risk, because it changes the build workflow. Merged with Leon's approval after two independent reviews passed it. A few UI tests still use 90-second rests. [Verification](runs/20261225-steadier-builds/verification.md) · [Deep review](runs/20261225-steadier-builds/deep-review-report.md)
+
+**Revert:** `git revert f63f7917c17d3ac6e63754ddfa5648eede6bd14a`
+
+## 2026-12-25 — MERGED — Keep unsaved workout edits (PR #154)
+
+[PR 154](https://github.com/ch-leon/Pulse/pull/154) closes #110. High risk, because it touches the data layer. Merged with Leon's approval after two reviews; the first reviewer held it twice, and both passed the fixes. Saving a routine still writes each of its workouts whole. [Verification](runs/20261225-editor-edits/verification.md) · [Deep review](runs/20261225-editor-edits/deep-review-report.md)
+
+**Revert:** `git revert 96caa074b2ff034154b0c526af9f22bd97adbd29`
+
+## 2026-12-25 — MERGED — Fail a request without a login (PR #151)
+
+[PR 151](https://github.com/ch-leon/Pulse/pull/151) closes #140. High risk, because it changes how every database request is sent. Merged with Leon's approval after two independent reviews passed it. Some errors now take about 7 seconds to show for someone who is signed out. [Verification](runs/20261225-login-required/verification.md) · [Deep review](runs/20261225-login-required/deep-review-report.md)
+
+**Revert:** `git revert 0c34cf8efc59e29f30a7c59dac6a7889d1383ff2`
+
+## 2026-12-25 — MERGED — Keep retrying finished workouts that can still sync (PR #148)
+
+[PR 148](https://github.com/ch-leon/Pulse/pull/148) closes #143 and #144. High risk, because it touches the data layer. Merged with Leon's approval after two reviews; the first version was held and fixed. #145 and #149 cover what is left. [Verification](runs/20261225-stuck-sessions/verification.md) · [Deep review](runs/20261225-stuck-sessions/deep-review-report.md)
+
+**Revert:** `git revert 83d587cf3b18c1605165d9c985842abfa0113ded`
+
+## 2026-12-25 — MERGED — One saved settings store (PR #139)
+
+[PR 139](https://github.com/ch-leon/Pulse/pull/139) closes #111. High risk, because it touches the data layer. Merged with Leon's approval after two reviews; one reviewer held it twice over weights saved in the wrong unit, and passed the fix. #137 covers related work. [Verification](runs/20261225-settings-store/verification.md) · [Deep review](runs/20261225-settings-store/deep-review-report.md)
+
+**Revert:** `git revert 2b68a9e5604e61d19ac6f4e4d8bf25bbd0b62124`
+
+## 2026-12-25 — MERGED — Keep a workout in its program when it is saved (PR #138)
+
+[PR 138](https://github.com/ch-leon/Pulse/pull/138) closes #107. High risk, because it touches the data layer. Merged with Leon's approval after two reviews; the first version was held and fixed. Closing the settings sheet can still discard unsaved edits (#110). [Verification](runs/20261225-workout-program/verification.md) · [Deep review](runs/20261225-workout-program/deep-review-report.md)
+
+**Revert:** `git revert f0db145f41462ab804f884a8a8903a226a83f174`
+
+## 2026-12-24 — MERGED — Run UI tests in three groups (PR #136)
+
+[PR 136](https://github.com/ch-leon/Pulse/pull/136) closes #92. High risk, because it changes the build workflow. Merged with Leon's approval after two independent reviews. Builds take about 24 minutes instead of about 48, but need three Macs, so they are more exposed when GitHub is short of them. [Verification](runs/20261224-faster-ci/verification.md) · [Deep review](runs/20261224-faster-ci/deep-review-report.md)
+
+**Revert:** `git revert 8cd9ec5ecc155c8ec1e90689824a3d428d9f3bca`
+
+## 2026-12-24 — MERGED — Count everything a folder delete removes (PR #135)
+
+[PR 135](https://github.com/ch-leon/Pulse/pull/135) closes #109. High risk, because it touches the data layer. Merged with Leon's approval after the second reviewer held the first version and passed the fix. #140 covers the same login problem elsewhere. [Verification](runs/20261224-folder-delete/verification.md) · [Deep review](runs/20261224-folder-delete/deep-review-report.md)
+
+**Revert:** `git revert c9cec627e891da09fd56707d21314406e793fc33`
+
 ## 2026-12-23 — MERGED — Log without waiting, training days and the streak (PR #133)
 
 [PR 133](https://github.com/ch-leon/Pulse/pull/133) closes #101, #102, #103, #117 and #131. High risk, because it touches the data layer. Merged with Leon's approval after two reviewers held the first version and passed the fixes. #134 and #137 cover what is left. The watch and a time zone change have not been tried on a device. [Verification](runs/20261223-training-days/verification.md) · [Deep review](runs/20261223-training-days/deep-review-report.md)

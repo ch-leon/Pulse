@@ -102,6 +102,28 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(model.today?.name, "Push")
     }
 
+    /// A cancelled request fails too, but the newer load is still running.
+    func testAReplacedLoadThatFailsDoesNotShowItsError() async {
+        let store = MockStore()
+        let user = PausedUser()
+        let model = TodayModel(
+            programs: InMemoryProgramRepository(store: store), workouts: InMemoryWorkoutRepository(store: store),
+            stats: InMemoryStatsRepository(store: store), schedule: InMemoryScheduleRepository(store: store),
+            sessions: InMemorySessionRepository(store: store), user: user,
+            now: TodayTestSupport.trainingDay(), calendar: SampleData.calendar)
+        let first = Task { await model.load() }
+        while user.waiting.count < 1 { await Task.yield() }
+        let second = Task { await model.load() }
+        while user.waiting.count < 2 { await Task.yield() }
+        user.waiting[0].resume(throwing: URLError(.cancelled))
+        await first.value
+        XCTAssertEqual(model.phase, .loading)
+        user.waiting[1].resume(returning: UserProfile(
+            displayName: "Alex Mason", memberSince: .now, programLabel: "PPL"))
+        await second.value
+        XCTAssertEqual(model.phase, .loaded)
+    }
+
     func testStartTodaysWorkoutInvokesCallbackOnceWithWorkoutID() async {
         var started: [UUID] = []
         let model = TodayTestSupport.model(now: TodayTestSupport.trainingDay(),
@@ -166,4 +188,14 @@ final class TodayModelTests: XCTestCase {
         await model.load()
         XCTAssertNil(model.deloadBanner)
     }
+}
+
+/// Answers only when the test says so.
+@MainActor
+private final class PausedUser: UserRepository {
+    var waiting: [CheckedContinuation<UserProfile, any Error>] = []
+    func currentProfile() async throws -> UserProfile {
+        try await withCheckedThrowingContinuation { waiting.append($0) }
+    }
+    func profileSummary() async throws -> ProfileStats { throw URLError(.unknown) }
 }

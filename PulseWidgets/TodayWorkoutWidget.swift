@@ -50,12 +50,12 @@ private struct WorkoutLockup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(snapshot.isRestDay ? "REST DAY" : "TODAY · \(snapshot.programLabel ?? "")")
+            Text(snapshot.eyebrow)
                 .font(.laLabel(10))
                 .foregroundStyle(theme.onAccent.opacity(0.85))
             Spacer(minLength: 4)
             if snapshot.isRestDay {
-                Text("Recover.").font(.laName(nameSize)).foregroundStyle(theme.onAccent)
+                Text(snapshot.noWorkoutMessage).font(.laName(nameSize)).foregroundStyle(theme.onAccent)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text("\(snapshot.exerciseCount ?? 0)")
@@ -127,7 +127,7 @@ private struct MediumWidgetView: View {
             WorkoutLockup(snapshot: snapshot, theme: theme)
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 10) {
-                StreakNumeral(streak: snapshot.streak, theme: theme)
+                if !snapshot.isOutOfDate { StreakNumeral(streak: snapshot.streak, theme: theme) }
                 WeekStripMini(week: snapshot.week, theme: theme)
             }
         }
@@ -149,7 +149,7 @@ private struct LargeWidgetView: View {
             HStack(alignment: .bottom) {
                 WeekStripMini(week: snapshot.week, theme: theme)
                 Spacer()
-                StreakNumeral(streak: snapshot.streak, theme: theme, size: 28)
+                if !snapshot.isOutOfDate { StreakNumeral(streak: snapshot.streak, theme: theme, size: 28) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -163,10 +163,10 @@ private struct AccessoryRectangularView: View {
     let snapshot: WidgetSnapshot
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(snapshot.isRestDay ? "REST DAY" : "TODAY · \(snapshot.programLabel ?? "")")
+            Text(snapshot.eyebrow)
                 .font(.headline).widgetAccentable()
             Text(snapshot.isRestDay
-                 ? "Recover."
+                 ? snapshot.noWorkoutMessage
                  : "\(snapshot.todayWorkoutName ?? "") · \(snapshot.exerciseCount ?? 0) EX")
                 .lineLimit(2)
         }
@@ -182,7 +182,7 @@ private struct AccessoryCircularView: View {
         Gauge(value: Double(snapshot.doneCount), in: 0...Double(planned)) {
             Text("WK")
         } currentValueLabel: {
-            Text("\(snapshot.doneCount)")
+            Text(snapshot.isOutOfDate ? "–" : "\(snapshot.doneCount)")
         }
         .gaugeStyle(.accessoryCircularCapacity)
         .containerBackground(.clear, for: .widget)

@@ -106,7 +106,8 @@ final class TodayModel {
             } catch is CancellationError {
                 // A newer load took over; don't clobber its state.
             } catch {
-                phase = .error
+                // A cancelled request can fail in its own way; that isn't this load's to show.
+                if !Task.isCancelled { phase = .error }
             }
         }
         inFlightLoad = task
