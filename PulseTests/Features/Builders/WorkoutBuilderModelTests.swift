@@ -364,22 +364,6 @@ final class WorkoutBuilderModelTests: XCTestCase {
         XCTAssertEqual(model.items[0].supersetGroup, originalGroup)   // grouping preserved
     }
 
-    func testToggleTargetAddsAndRemoves() {
-        let model = makeModel()
-        model.toggleTarget(.chest)
-        model.toggleTarget(.triceps)
-        XCTAssertEqual(model.targets, [.chest, .triceps])
-        model.toggleTarget(.chest)
-        XCTAssertEqual(model.targets, [.triceps])
-    }
-
-    func testMakeDraftIncludesTargetsInCanonicalOrder() {
-        let model = makeModel()
-        model.toggleTarget(.triceps)
-        model.toggleTarget(.chest)            // toggled out of order
-        XCTAssertEqual(model.makeDraft().targets, [.chest, .triceps]) // canonical allCases order
-    }
-
     func testAddExercisesAppliesChosenVariation() {
         let model = makeModel(); model.catalog = WorkoutBuilderModel.group(SampleData.exercises)
         let ex = SampleData.exercises.first { $0.variations.count > 1 }!
@@ -415,6 +399,168 @@ final class WorkoutBuilderModelTests: XCTestCase {
         XCTAssertEqual(saved?.restSeconds, 120)     // preserved across the editor's in-place save
         XCTAssertEqual(saved?.notes, "belt on")
         XCTAssertEqual(saved?.name, "Renamed")
+    }
+
+    // MARK: Issue #110 — the settings sheet and unsaved edits
+
+    private func editor(of w: Workout, in store: MockStore) async throws -> WorkoutBuilderModel {
+        let workouts = InMemoryWorkoutRepository(store: store)
+        _ = try await workouts.saveWorkout(w)
+        let m = WorkoutBuilderModel(workoutID: w.id, catalog: InMemoryExerciseRepository(store: store),
+                                    workouts: workouts)
+        await m.load()
+        return m
+    }
+
+    private func settingsSheet(over m: WorkoutBuilderModel, in store: MockStore) async -> WorkoutSettingsModel {
+        let sheet = WorkoutSettingsModel(workoutID: m.workoutID,
+                                         workoutRepo: InMemoryWorkoutRepository(store: store),
+                                         scheduleRepo: InMemoryScheduleRepository(store: store),
+                                         folderRepo: InMemoryFolderRepository(store: store))
+        sheet.onChange = { m.apply($0) }
+        await sheet.load()
+        return sheet
+    }
+
+    func testTheSettingsSheetLeavesUnsavedEditsAlone() async throws {
+        let store = MockStore(seeded: true)
+        let m = try await editor(of: Workout(name: "Push", order: 0, exercises: [],
+                                             targets: [.chest, .back]), in: store)
+        m.name = "Push day"
+        m.items = BuilderSampleData.defaultWorkoutItems
+
+        let sheet = await settingsSheet(over: m, in: store)
+        await sheet.toggleTarget(.legs)
+        await sheet.toggleTarget(.chest)
+        await sheet.setRestSeconds(150)
+        await sheet.setNotes("Belt on")
+
+        XCTAssertEqual(m.name, "Push day")
+        XCTAssertEqual(m.items.count, BuilderSampleData.defaultWorkoutItems.count)
+        XCTAssertEqual(m.targets, [.legs, .back])
+        await m.save()
+        let saved = store.allWorkouts.first { $0.id == m.workoutID }
+        XCTAssertEqual(saved?.name, "Push day")
+        XCTAssertEqual(saved?.targets, [.legs, .back])
+        XCTAssertEqual(saved?.restSeconds, 150)
+        XCTAssertEqual(saved?.notes, "Belt on")
+    }
+
+    /// The editor can hold older settings, for example when notes were still being saved
+    /// as it opened.
+    func testSavingTheEditorDoesNotPutOldSettingsBack() async throws {
+        let store = MockStore(seeded: true)
+        let m = try await editor(of: Workout(name: "Push", weekdays: [1], order: 4, exercises: [],
+                                             restSeconds: 90, notes: "Old"), in: store)
+        let workouts = InMemoryWorkoutRepository(store: store)
+        for setting: WorkoutSetting in [.notes("New"), .restSeconds(nil), .weekdays([3]), .targets([.back])] {
+            try await workouts.saveSetting(setting, for: m.workoutID)
+        }
+        m.name = "Push day"
+        await m.save()
+        let saved = store.allWorkouts.first { $0.id == m.workoutID }
+        XCTAssertEqual(saved?.name, "Push day")
+        XCTAssertEqual(saved?.notes, "New")
+        XCTAssertNil(saved?.restSeconds)
+        XCTAssertEqual(saved?.weekdays, [3])
+        XCTAssertEqual(saved?.targets, [.back])
+        XCTAssertEqual(saved?.order, 4)
+    }
+
+    /// Deleted on another device while it was open here: saving brings it back whole.
+    func testSavingADeletedWorkoutBringsBackItsSettings() async throws {
+        let store = MockStore(seeded: true)
+        let m = try await editor(of: Workout(name: "Push", weekdays: [1], order: 0, exercises: [],
+                                             targets: [.chest]), in: store)
+        m.apply(.notes("Belt on"))
+        m.apply(.targets([.back]))
+        try await InMemoryWorkoutRepository(store: store).deleteWorkout(id: m.workoutID)
+        await m.save()
+        let saved = store.allWorkouts.first { $0.id == m.workoutID }
+        XCTAssertEqual(saved?.notes, "Belt on")
+        XCTAssertEqual(saved?.targets, [.back])
+        XCTAssertEqual(saved?.weekdays, [1])
+    }
+
+    /// A save replaces the stored exercises in two steps, so one that fails halfway leaves
+    /// none. The editor then holds the only copy.
+    func testComingBackAfterAFailedSaveKeepsTheExercises() async throws {
+        let store = MockStore(seeded: true)
+        let workout = Workout(name: "Push", order: 0, exercises: [
+            WorkoutExercise(exercise: SampleData.exercises[0], sets: [SetSpec(reps: 8, rir: 2, type: .working)])])
+        let m = try await editor(of: workout, in: store)
+        store.forceError = true
+        await m.save()
+        store.forceError = false
+        var emptied = workout
+        emptied.exercises = []
+        _ = try await InMemoryWorkoutRepository(store: store).saveWorkout(emptied)
+        await m.load()
+        XCTAssertEqual(m.items.count, 1)
+        await m.save()
+        XCTAssertEqual(store.allWorkouts.first { $0.id == workout.id }?.exercises.count, 1)
+    }
+
+    func testAWorkoutDeletedElsewhereIsNotBroughtBackByAnUntouchedEditor() async throws {
+        let store = MockStore(seeded: true)
+        let m = try await editor(of: Workout(name: "Push", order: 0, exercises: []), in: store)
+        try await InMemoryWorkoutRepository(store: store).deleteWorkout(id: m.workoutID)
+        await m.load()
+        XCTAssertEqual(m.loadState, .error)
+        XCTAssertFalse(m.canSave)
+
+        m.addExercise(SampleData.exercises[0])   // from a sheet that was already open
+        await m.load()                           // Try again
+        XCTAssertEqual(m.loadState, .error)
+    }
+
+    /// "Try again" can still be waiting when coming back to the screen loads it again.
+    func testALateReplyDoesNotReplaceNewerEdits() async {
+        let repo = PausedWorkouts(workout: Workout(name: "Push", order: 0, exercises: []))
+        let m = WorkoutBuilderModel(workoutID: repo.workout.id,
+                                    catalog: InMemoryExerciseRepository(store: MockStore()), workouts: repo)
+        repo.isPaused = true
+        let slow = Task { await m.load() }
+        while repo.waiting == nil { await Task.yield() }
+        repo.isPaused = false
+        await m.load()
+        m.name = "Push day"
+        repo.waiting?.resume()
+        await slow.value
+        XCTAssertEqual(m.name, "Push day")
+        XCTAssertEqual(m.loadState, .loaded)
+    }
+
+    /// The screen asks to load each time it appears, for example after switching tabs.
+    func testComingBackToTheEditorKeepsUnsavedEdits() async throws {
+        let store = MockStore(seeded: true)
+        let m = try await editor(of: Workout(name: "Push", order: 0, exercises: []), in: store)
+        m.name = "Push day"
+        m.addExercise(SampleData.exercises[0])
+        store.forceError = true
+        await m.load()
+        store.forceError = false
+        await m.load()
+        XCTAssertEqual(m.name, "Push day")
+        XCTAssertEqual(m.items.map(\.exercise), [SampleData.exercises[0]])
+        XCTAssertEqual(m.loadState, .loaded)
+    }
+
+    /// With nothing to lose, it takes in what another device added, so that saving here
+    /// doesn't remove it.
+    func testComingBackToAnUntouchedEditorTakesInNewExercises() async throws {
+        let store = MockStore(seeded: true)
+        var workout = Workout(name: "Push", order: 0, exercises: [
+            WorkoutExercise(exercise: SampleData.exercises[0], sets: [SetSpec(reps: 8, rir: 2, type: .working)])])
+        let m = try await editor(of: workout, in: store)
+        let rows = m.items.map(\.id)
+        await m.load()
+        XCTAssertEqual(m.items.map(\.id), rows, "nothing changed, so the rows are the same ones")
+
+        workout.exercises.append(WorkoutExercise(exercise: SampleData.exercises[1], sets: []))
+        _ = try await InMemoryWorkoutRepository(store: store).saveWorkout(workout)
+        await m.load()
+        XCTAssertEqual(m.items.map(\.exercise), Array(SampleData.exercises[0...1]))
     }
 
     // BAK-69 — per-exercise tempo capture + draft round-trip.

@@ -49,6 +49,25 @@ final class WorkoutSettingsModelTests: XCTestCase {
         XCTAssertEqual(saved?.weekdays, [1])                                                 // schedule preserved
     }
 
+    // Issue #110: the screen behind the sheet hears about each change, and only changes.
+    func testEachChangeIsPassedOnEvenIfItCannotBeSaved() async throws {
+        let store = MockStore(seeded: true)
+        let w = try await seedWorkout(store)
+        let m = model(store, w.id)
+        var heard: [WorkoutSetting] = []
+        m.onChange = { heard.append($0) }
+        await m.toggleWeekday(5)     // not loaded yet, so nothing changes
+        await m.load()
+        await m.setNotes("")         // unchanged
+        XCTAssertEqual(heard, [])
+        await m.toggleWeekday(5)
+        await m.toggleTarget(.back)
+        await m.useDefaultRest()
+        store.forceError = true
+        await m.setNotes("Belt on")
+        XCTAssertEqual(heard, [.weekdays([1, 5]), .targets([.chest, .back]), .restSeconds(nil), .notes("Belt on")])
+    }
+
     func testToggleWeekdayAndTargetPersist() async throws {
         let store = MockStore(seeded: true)
         let w = try await seedWorkout(store)

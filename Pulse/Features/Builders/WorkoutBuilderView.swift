@@ -53,8 +53,9 @@ struct WorkoutBuilderView: View {
             }
         }
         .task { await model.load() }
-        .sheet(isPresented: $showSettings, onDismiss: { Task { await model.load() } }) {
+        .sheet(isPresented: $showSettings) {
             WorkoutSettingsSheet(model: settingsModel(), title: model.name,
+                                 onChange: { model.apply($0) },
                                  onDeleted: { dismiss() })
                 .environment(theme).presentationDetents([.large])
         }

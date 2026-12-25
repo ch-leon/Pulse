@@ -19,7 +19,11 @@ struct InMemoryWorkoutRepository: WorkoutRepository {
     func saveWorkout(_ workout: Workout) async throws -> Workout {
         try await store.gate()
         if let (pi, wi) = place(of: workout.id) {
-            store.programs[pi].workouts[wi] = workout
+            var stored = store.programs[pi].workouts[wi]
+            stored.name = workout.name
+            stored.exercises = workout.exercises
+            store.programs[pi].workouts[wi] = stored
+            return stored
         } else if let pi = store.programs.firstIndex(where: { $0.isActive }) ?? store.programs.indices.first {
             store.programs[pi].workouts.append(workout)
         }
@@ -28,12 +32,7 @@ struct InMemoryWorkoutRepository: WorkoutRepository {
     func saveSetting(_ setting: WorkoutSetting, for id: Workout.ID) async throws {
         try await store.gate()
         guard let (pi, wi) = place(of: id) else { throw RepositoryError.notFound }
-        switch setting {
-        case .weekdays(let days): store.programs[pi].workouts[wi].weekdays = days
-        case .targets(let targets): store.programs[pi].workouts[wi].targets = targets
-        case .restSeconds(let seconds): store.programs[pi].workouts[wi].restSeconds = seconds
-        case .notes(let notes): store.programs[pi].workouts[wi].notes = notes
-        }
+        store.programs[pi].workouts[wi].apply(setting)
     }
     private func place(of id: Workout.ID) -> (program: Int, workout: Int)? {
         for (pi, program) in store.programs.enumerated() {
