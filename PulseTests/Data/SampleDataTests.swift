@@ -81,9 +81,9 @@ final class SampleDataTests: XCTestCase {
                                     by: \.exerciseID)
         let recent = SampleData.sessions.max { $0.startedAt < $1.startedAt }!
         let producesFreshPR = recent.sets.contains { set in
-            guard WorkoutAnalytics.counts(set.type) else { return false }
+            guard WorkoutAnalytics.counts(set) else { return false }
             let all = byExercise[set.exerciseID] ?? []
-            let best = all.filter { WorkoutAnalytics.counts($0.type) }
+            let best = all.filter(WorkoutAnalytics.counts)
                           .map(WorkoutAnalytics.estimatedOneRepMax).max() ?? 0
             return WorkoutAnalytics.estimatedOneRepMax(set) >= best - 0.001
         }

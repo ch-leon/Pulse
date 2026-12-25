@@ -8,7 +8,7 @@ final class PRRepositoryTests: XCTestCase {
     func testAllPRsOnePerExerciseWithLoggedSets() async throws {
         let prs = try await repo().allPRs()
         let exercisesWithSets = Set(SampleData.sessions.flatMap(\.sets)
-            .filter { WorkoutAnalytics.counts($0.type) }.map(\.exerciseID))
+            .filter(WorkoutAnalytics.counts).map(\.exerciseID))
         XCTAssertEqual(Set(prs.map(\.exerciseID)), exercisesWithSets)
     }
 
@@ -17,7 +17,7 @@ final class PRRepositoryTests: XCTestCase {
         let maybeBest = try await repo().personalBest(forExercise: bench.id)
         let best = try XCTUnwrap(maybeBest)
         let allBenchSets = SampleData.sessions.flatMap(\.sets)
-            .filter { $0.exerciseID == bench.id && WorkoutAnalytics.counts($0.type) }
+            .filter { $0.exerciseID == bench.id && WorkoutAnalytics.counts($0) }
         let expected = allBenchSets.map(WorkoutAnalytics.estimatedOneRepMax).max()!
         XCTAssertEqual(best.estimatedOneRepMax, expected, accuracy: 0.01)
     }
@@ -46,5 +46,20 @@ final class PRRepositoryTests: XCTestCase {
         let chest = try await repo().prs(muscleGroup: "Chest")
         let chestIDs = Set(SampleData.exercises.filter { $0.muscleGroup == "Chest" }.map(\.id))
         XCTAssertTrue(chest.allSatisfy { chestIDs.contains($0.exerciseID) })
+    }
+
+    func testPerHandRecordKeepsItsLoggedWeightAndTotalEstimate() async throws {
+        let store = MockStore(seeded: false)
+        let ex = SampleData.exercises[0]
+        store.exercises = [ex]
+        store.sessions = [WorkoutSession(workoutID: UUID(), startedAt: Date(), endedAt: Date(),
+            sets: [SessionSet(exerciseID: ex.id, order: 0, reps: 10, weight: 50, type: .working),
+                   SessionSet(exerciseID: ex.id, order: 1, reps: 10, weight: 30, type: .failure,
+                              loadConvention: .perHand)])]
+        let maybeBest = try await InMemoryPRRepository(store: store).personalBest(forExercise: ex.id)
+        let best = try XCTUnwrap(maybeBest)
+        XCTAssertEqual(best.weight, 30)
+        XCTAssertEqual(best.loadConvention, .perHand)
+        XCTAssertEqual(best.estimatedOneRepMax, 80, accuracy: 0.01)
     }
 }

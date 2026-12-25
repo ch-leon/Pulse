@@ -36,7 +36,8 @@ func deloadSuggestion(recentSessions: [WorkoutSession],
 
     // Top working set's RIR per session, dropping sessions with no tagged top set.
     let topRIRs: [Int] = recent.compactMap { session in
-        WorkoutAnalytics.bestSet(in: session.sets)?.rir
+        // To-failure sets never carry a RIR, so they can't stand in for the top set.
+        WorkoutAnalytics.bestSet(in: session.sets.filter { $0.type != .failure })?.rir
     }
 
     guard topRIRs.count >= minTaggedSessions else { return nil }

@@ -182,6 +182,18 @@ enum LoadConvention: String, Codable, CaseIterable {
         case .perLeg: "Load and reps per leg"
         }
     }
+
+    /// How many sides the logged load and reps were done on.
+    var sides: Double { self == .total ? 1 : 2 }
+
+    /// Follows a logged weight: "30 kg / hand". Empty for total loads.
+    var weightSuffix: String {
+        switch self {
+        case .total: ""
+        case .perHand: " / hand"
+        case .perLeg: " / leg"
+        }
+    }
 }
 
 /// A logged set — actual performance against a Workout. `exerciseID` lets logged
@@ -214,6 +226,9 @@ struct SessionSet: Codable, Equatable, Identifiable {
 }
 
 extension SessionSet {
+    /// Load across both sides, in kg. Legacy sets without a convention are totals.
+    var totalLoad: Double { weight * (loadConvention ?? .total).sides }
+
     var countsAsDirectWorkingSet: Bool { reps > 0 && (type == .working || type == .amrap || type == .failure) }
 
     /// Preserve the performed identity, sequence, prescription and effort metadata.

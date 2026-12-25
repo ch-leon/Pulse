@@ -1313,7 +1313,7 @@ final class ActiveWorkoutModel {
 
     var summary: SessionSummary {
         let logged = Array(loggedSets.values)
-        // Canonical volume (working/amrap only — warmup & dropset & failure excluded),
+        // Canonical volume (see `WorkoutAnalytics.counts`),
         // matching Stats/History so totals agree app-wide.
         let volume = logged.reduce(0) { $0 + WorkoutAnalytics.setVolume($1) }
         let elapsed = Int((pendingSession?.endedAt ?? lastLoggedAt ?? .now).timeIntervalSince(startedAt) / 60)

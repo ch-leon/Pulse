@@ -8,8 +8,7 @@ func epley1RM(weight: Double, reps: Int) -> Double {
     WorkoutAnalytics.estimatedOneRepMax(weight: weight, reps: reps)
 }
 
-/// Best est-1RM among qualifying sets (working/amrap only; warmup & failure
-/// excluded). Returns nil when no set qualifies.
+/// Best est-1RM among qualifying sets (see `WorkoutAnalytics.counts`). Returns nil when no set qualifies.
 func bestEpley(in sets: [SessionSet]) -> Double? {
     WorkoutAnalytics.bestSet(in: sets).map(WorkoutAnalytics.estimatedOneRepMax)
 }

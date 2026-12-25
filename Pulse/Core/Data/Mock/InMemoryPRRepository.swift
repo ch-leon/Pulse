@@ -9,7 +9,7 @@ struct InMemoryPRRepository: PRRepository {
         struct Candidate { let set: SessionSet; let date: Date }
         var bestByExercise: [Exercise.ID: Candidate] = [:]
         for session in store.sessions {
-            for set in session.sets where WorkoutAnalytics.counts(set.type) {
+            for set in session.sets where WorkoutAnalytics.counts(set) {
                 let oneRM = WorkoutAnalytics.estimatedOneRepMax(set)
                 if let existing = bestByExercise[set.exerciseID] {
                     if oneRM > WorkoutAnalytics.estimatedOneRepMax(existing.set) {
@@ -27,7 +27,8 @@ struct InMemoryPRRepository: PRRepository {
             let isNew = rangeStart.map { c.date > $0 } ?? true
             return PersonalRecord(
                 exerciseID: exID, variationID: variationID,
-                weight: c.set.weight, reps: c.set.reps,
+                weight: c.set.weight, loadConvention: c.set.loadConvention ?? .total,
+                reps: c.set.reps,
                 estimatedOneRepMax: WorkoutAnalytics.estimatedOneRepMax(c.set),
                 achievedAt: c.date, isNew: isNew)
         }

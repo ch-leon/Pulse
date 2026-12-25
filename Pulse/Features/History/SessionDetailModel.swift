@@ -281,7 +281,7 @@ final class SessionDetailModel {
                 // All exercises in this superset group, in appearance order.
                 let memberIDs = order.filter { supersetByExercise[$0] == group }
                 let memberSets = memberIDs.flatMap { setsByExercise[$0] ?? [] }
-                let rounds = memberSets.filter { WorkoutAnalytics.counts($0.type) }
+                let rounds = memberSets.filter(WorkoutAnalytics.counts)
                     .count / max(memberIDs.count, 1)
                 // Same placeholder as the single-exercise branch rather than a
                 // `compactMap`: dropping an unresolved member silently turns a
@@ -317,7 +317,7 @@ final class SessionDetailModel {
         if let failure = sets.first(where: { $0.type == .failure }) {
             return "To failure · \(failure.reps)"
         }
-        let counting = sets.filter { WorkoutAnalytics.counts($0.type) }
+        let counting = sets.filter(WorkoutAnalytics.counts)
         let rirSuffix = averageRIRSuffix(counting)
         guard !counting.isEmpty else {
             // Only warmups/etc — show the first set's reps.
@@ -325,10 +325,12 @@ final class SessionDetailModel {
             return "—"
         }
         let reps = counting.map { String($0.reps) }.joined(separator: "·")
-        let weight = counting.map(\.weight).max() ?? 0
+        let top = counting.max { $0.totalLoad < $1.totalLoad }
+        let weight = top?.weight ?? 0
+        let convention = top?.loadConvention ?? .total
         if weight == 0 { return "\(reps) reps" + rirSuffix }
         // Stored weight is canonical kg; display-convert (BAK-239).
-        return "\(reps) @ \(WeightFormat.numeral(weight, unit: units))\(units.suffix)" + rirSuffix
+        return "\(reps) @ \(WeightFormat.numeral(weight, unit: units))\(units.suffix)\(convention.weightSuffix)" + rirSuffix
     }
 
     /// " · @RIR n" (floored average over tagged counting sets) or "" when none tagged.
@@ -342,7 +344,7 @@ final class SessionDetailModel {
     /// Per-exercise volume figure: "5.7k", "800", or "BW" when all weight is zero.
     private static func volumeLabel(for sets: [SessionSet], volume: Double,
                                     units: Units = .kg) -> String {
-        let counting = sets.filter { WorkoutAnalytics.counts($0.type) }
+        let counting = sets.filter(WorkoutAnalytics.counts)
         let allBodyweight = !sets.isEmpty && sets.allSatisfy { $0.weight == 0 }
         if allBodyweight || (volume == 0 && counting.allSatisfy { $0.weight == 0 }) {
             return "BW"

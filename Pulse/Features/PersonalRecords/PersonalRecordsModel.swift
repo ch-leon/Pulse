@@ -16,6 +16,7 @@ final class PersonalRecordsModel {
         let exerciseName: String
         let muscleGroup: String
         let weight: Double
+        let loadConvention: LoadConvention
         let reps: Int
         let estimatedOneRepMax: Double
         let achievedAt: Date
@@ -52,6 +53,7 @@ final class PersonalRecordsModel {
                             exerciseName: ex?.name ?? "Exercise",
                             muscleGroup: ex?.muscleGroup ?? "Other",
                             weight: pr.weight,
+                            loadConvention: pr.loadConvention,
                             reps: pr.reps,
                             estimatedOneRepMax: pr.estimatedOneRepMax,
                             achievedAt: pr.achievedAt,
