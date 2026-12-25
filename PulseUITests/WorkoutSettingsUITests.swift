@@ -27,6 +27,16 @@ final class WorkoutSettingsUITests: XCTestCase {
         wait(for: [updated], timeout: 3)
 
         app.buttons["settings.repeat-day-3"].tap()          // toggle a weekday (persists)
+
+        // Issue #110: a workout started straight after closing the sheet uses the new rest.
+        app.buttons["sheet-close"].tap()
+        XCTAssertTrue(rest.waitForNonExistence(timeout: 5))
+        app.buttons["workoutDetail.start"].tap()
+        XCTAssertTrue(app.buttons["pre.begin"].waitForExistence(timeout: 5))
+        app.buttons["pre.begin"].tap()
+        XCTAssertTrue(app.buttons["active.log"].waitForExistence(timeout: 5))
+        app.buttons["active.log"].tap()
+        XCTAssertTrue(app.staticTexts["OF 1:45"].waitForExistence(timeout: 5))
     }
 
     func testOpenSettingsFromEditorOverflow() {

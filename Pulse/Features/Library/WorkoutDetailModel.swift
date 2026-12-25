@@ -34,16 +34,24 @@ final class WorkoutDetailModel {
         self.onStart = onStart
     }
 
-    /// Start is available only once the workout has loaded with ≥1 exercise. While it
-    /// loads again, after an edit, the copy held here is the old one.
-    var canStart: Bool { loadState == .loaded && workout?.exercises.isEmpty == false }
+    /// The editor was opened since the workout loaded, so the copy held here may be old.
+    private var isOutdated = false
+    /// Changes made in the settings sheet before the workout had loaded. The copy on its
+    /// way may not have them yet.
+    private var earlyChanges: [WorkoutSetting] = []
+
+    /// Start is available only once the workout has loaded with ≥1 exercise.
+    var canStart: Bool { !isOutdated && workout?.exercises.isEmpty == false }
 
     func load() async {
         loadState = .loading
         do {
-            guard let w = try await workoutRepo.fetchWorkout(id: workoutID) else {
+            guard var w = try await workoutRepo.fetchWorkout(id: workoutID) else {
                 workout = nil; rows = []; loadState = .error; return
             }
+            earlyChanges.forEach { w.apply($0) }
+            earlyChanges = []
+            isOutdated = false
             workout = w
             rows = w.exercises.map(Self.row)
             loadState = .loaded
@@ -54,7 +62,13 @@ final class WorkoutDetailModel {
 
     /// Takes in a change made in the settings sheet, which stores it itself, so a workout
     /// started straight away uses it.
-    func apply(_ setting: WorkoutSetting) { workout?.apply(setting) }
+    func apply(_ setting: WorkoutSetting) {
+        workout?.apply(setting)
+        if loadState != .loaded { earlyChanges.append(setting) }
+    }
+
+    /// Start waits for the workout to load again after the editor has been open.
+    func editorOpened() { isOutdated = true }
 
     func start() {
         guard let workout, canStart else { return }

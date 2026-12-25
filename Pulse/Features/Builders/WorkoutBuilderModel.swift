@@ -5,7 +5,6 @@ import Observation
 @Observable
 final class WorkoutBuilderModel {
     var name: String = ""
-    var targets: Set<MuscleGroup> = []
     var items: [BuilderExercise] = []
     var pickerPresented = false
     var isReordering = false
@@ -22,8 +21,12 @@ final class WorkoutBuilderModel {
 
     let workoutID: Workout.ID
     /// The workout as stored, without the edits made here. The editor only changes the
-    /// name, targets and exercises.
+    /// name and exercises.
     private var stored: Workout?
+    private var storedItems: [BuilderExercise] = []
+    private var hasUnsavedEdits: Bool { stored.map { $0.name != name || storedItems != items } ?? false }
+    /// Set in the settings sheet; the exercise picker opens on these.
+    var targets: [MuscleGroup] { stored?.targets ?? [] }
     private let catalogRepo: any ExerciseRepository
     private let workoutRepo: any WorkoutRepository
 
@@ -39,34 +42,31 @@ final class WorkoutBuilderModel {
 
     /// Hydrates the editor from the persisted workout. The wizard creates an empty
     /// workout first, so on first open this loads the wizard's name/targets and an
-    /// empty exercise list; for edit it loads the full graph. Loading again would drop
-    /// unsaved edits, so it happens once, or until it works.
+    /// empty exercise list; for edit it loads the full graph. Coming back to the editor
+    /// loads again: it takes in a newer copy, but never over unsaved edits.
     func load() async {
-        guard loadState != .loaded else { return }
-        loadState = .loading
-        guard let w = try? await workoutRepo.fetchWorkout(id: workoutID) else {
-            loadState = .error; return
+        if loadState != .loaded { loadState = .loading }
+        let fetched = try? await workoutRepo.fetchWorkout(id: workoutID)
+        guard !hasUnsavedEdits else { return }
+        guard let w = fetched else {
+            if loadState != .loaded { loadState = .error }
+            return
         }
+        // The rows keep their identity unless the exercises really changed.
+        let isSame = loadState == .loaded && w.name == name && w.exercises == stored?.exercises
         stored = w
+        if isSame { return }
         name = w.name
-        targets = Set(w.targets)
         items = w.exercises.map {
             BuilderExercise(exercise: $0.exercise, variationID: $0.variationID,
                             supersetGroup: $0.supersetGroup, tempo: $0.tempo, sets: $0.sets)
         }
+        storedItems = items
         loadState = .loaded
     }
 
-    /// Takes in a change made in the settings sheet, which stores it itself. Targets can
-    /// be edited here too, so only those the sheet added or removed change.
-    func apply(_ setting: WorkoutSetting) {
-        guard let before = stored else { return }
-        if case .targets(let chosen) = setting {
-            targets.subtract(Set(before.targets).subtracting(chosen))
-            targets.formUnion(Set(chosen).subtracting(before.targets))
-        }
-        stored?.apply(setting)
-    }
+    /// Takes in a change made in the settings sheet, which stores it itself.
+    func apply(_ setting: WorkoutSetting) { stored?.apply(setting) }
 
     var totalSets: Int { items.reduce(0) { $0 + $1.sets.count } }
 
@@ -228,14 +228,8 @@ final class WorkoutBuilderModel {
         items[i].tempo = tempo
     }
 
-    /// Toggle a muscle Target on/off.
-    func toggleTarget(_ m: MuscleGroup) {
-        if targets.contains(m) { targets.remove(m) } else { targets.insert(m) }
-    }
-
     /// The draft persisted by `save()`: the stored workout with the edits made here, so
     /// an in-place save never changes its identity or settings.
-    /// Targets are emitted in canonical `MuscleGroup.allCases` order.
     func makeDraft() -> Workout {
         let workoutExercises = items.map {
             WorkoutExercise(exercise: $0.exercise, variationID: $0.variationID,
@@ -244,7 +238,6 @@ final class WorkoutBuilderModel {
         var draft = stored ?? Workout(id: workoutID, name: name, order: 0, exercises: [])
         draft.name = name
         draft.exercises = workoutExercises
-        draft.targets = MuscleGroup.allCases.filter { targets.contains($0) }
         return draft
     }
 

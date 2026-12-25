@@ -57,24 +57,49 @@ final class WorkoutDetailModelTests: XCTestCase {
         XCTAssertEqual(started?.exercises, w.exercises)
     }
 
-    // The screen loads again after an edit. Until then it holds the old exercises.
-    func testStartWaitsWhileTheWorkoutLoadsAgain() async {
-        let w = workout([legExtension(reps: [10])])
+    private func paused(_ w: Workout, onStart: @escaping (Workout) -> Void = { _ in })
+        -> (WorkoutDetailModel, PausedWorkouts) {
         let repo = PausedWorkouts(workout: w)
-        var started = 0
-        let model = WorkoutDetailModel(workoutID: w.id, title: "Legs B", workoutRepo: repo,
-                                       onStart: { _ in started += 1 })
-        await model.load()
-        XCTAssertTrue(model.canStart)
+        return (WorkoutDetailModel(workoutID: w.id, title: "Legs B", workoutRepo: repo, onStart: onStart), repo)
+    }
+
+    // The copy that was on its way can be older than a change made in the meantime.
+    func testASettingChangedWhileLoadingIsKept() async {
+        var started: Workout?
+        let (model, repo) = paused(workout([legExtension(reps: [10])])) { started = $0 }
         repo.isPaused = true
-        let reload = Task { await model.load() }
+        let load = Task { await model.load() }
         while repo.waiting == nil { await Task.yield() }
-        XCTAssertFalse(model.canStart)
-        model.start()
-        XCTAssertEqual(started, 0)
+        model.apply(.restSeconds(150))
         repo.waiting?.resume()
-        await reload.value
-        XCTAssertTrue(model.canStart)
+        await load.value
+        model.start()
+        XCTAssertEqual(started?.restSeconds, 150)
+
+        repo.isPaused = false
+        await model.load()   // the next load has it, or something newer
+        XCTAssertNil(model.workout?.restSeconds)
+    }
+
+    // After an edit the copy held here is the old one. Coming back from another tab isn't
+    // an edit, so a slow connection doesn't hold Start up then.
+    func testStartWaitsForAFreshCopyOnlyAfterEditing() async {
+        var started = 0
+        let (model, repo) = paused(workout([legExtension(reps: [10])])) { _ in started += 1 }
+        await model.load()
+        repo.isPaused = true
+        for edited in [false, true] {
+            if edited { model.editorOpened() }
+            repo.waiting = nil
+            let reload = Task { await model.load() }
+            while repo.waiting == nil { await Task.yield() }
+            XCTAssertEqual(model.canStart, !edited)
+            model.start()
+            XCTAssertEqual(started, 1, "only the first time")
+            repo.waiting?.resume()
+            await reload.value
+            XCTAssertTrue(model.canStart)
+        }
     }
 
     func testEmptyWorkoutDisablesStart() async {
@@ -130,7 +155,7 @@ final class WorkoutDetailModelTests: XCTestCase {
 
 /// Holds a fetch until the test lets it go.
 @MainActor
-private final class PausedWorkouts: WorkoutRepository {
+final class PausedWorkouts: WorkoutRepository {
     let workout: Workout
     var isPaused = false
     var waiting: CheckedContinuation<Void, Never>?

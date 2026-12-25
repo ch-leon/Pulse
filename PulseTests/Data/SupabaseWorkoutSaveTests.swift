@@ -31,7 +31,7 @@ final class SupabaseWorkoutSaveTests: XCTestCase {
         let writes = WorkoutRequests.shared.writes(to: "workouts")
         XCTAssertEqual(writes.map(\.method), ["PATCH"])
         XCTAssertEqual(writes.first?.body["name"] as? String, "Push")
-        XCTAssertEqual(writes.first.map { Set($0.body.keys) }, ["id", "name", "targets"],
+        XCTAssertEqual(writes.first.map { Set($0.body.keys) }, ["id", "name"],
                        "neither the program nor the settings")
         XCTAssertEqual(writes.first?.query.contains("id=eq.\(workout.id)"), true, "only this workout")
         let cleared = WorkoutRequests.shared.writes(to: "workout_exercises")

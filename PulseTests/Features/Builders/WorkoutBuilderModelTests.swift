@@ -364,22 +364,6 @@ final class WorkoutBuilderModelTests: XCTestCase {
         XCTAssertEqual(model.items[0].supersetGroup, originalGroup)   // grouping preserved
     }
 
-    func testToggleTargetAddsAndRemoves() {
-        let model = makeModel()
-        model.toggleTarget(.chest)
-        model.toggleTarget(.triceps)
-        XCTAssertEqual(model.targets, [.chest, .triceps])
-        model.toggleTarget(.chest)
-        XCTAssertEqual(model.targets, [.triceps])
-    }
-
-    func testMakeDraftIncludesTargetsInCanonicalOrder() {
-        let model = makeModel()
-        model.toggleTarget(.triceps)
-        model.toggleTarget(.chest)            // toggled out of order
-        XCTAssertEqual(model.makeDraft().targets, [.chest, .triceps]) // canonical allCases order
-    }
-
     func testAddExercisesAppliesChosenVariation() {
         let model = makeModel(); model.catalog = WorkoutBuilderModel.group(SampleData.exercises)
         let ex = SampleData.exercises.first { $0.variations.count > 1 }!
@@ -444,8 +428,6 @@ final class WorkoutBuilderModelTests: XCTestCase {
                                              targets: [.chest, .back]), in: store)
         m.name = "Push day"
         m.items = BuilderSampleData.defaultWorkoutItems
-        m.toggleTarget(.back)        // unsaved: off
-        m.toggleTarget(.biceps)      // unsaved: on
 
         let sheet = await settingsSheet(over: m, in: store)
         await sheet.toggleTarget(.legs)
@@ -455,11 +437,11 @@ final class WorkoutBuilderModelTests: XCTestCase {
 
         XCTAssertEqual(m.name, "Push day")
         XCTAssertEqual(m.items.count, BuilderSampleData.defaultWorkoutItems.count)
-        XCTAssertEqual(m.targets, [.biceps, .legs], "the sheet's changes, added to the ones made here")
+        XCTAssertEqual(m.targets, [.legs, .back])
         await m.save()
         let saved = store.allWorkouts.first { $0.id == m.workoutID }
         XCTAssertEqual(saved?.name, "Push day")
-        XCTAssertEqual(saved.map { Set($0.targets) }, [.biceps, .legs])
+        XCTAssertEqual(saved?.targets, [.legs, .back])
         XCTAssertEqual(saved?.restSeconds, 150)
         XCTAssertEqual(saved?.notes, "Belt on")
     }
@@ -471,7 +453,7 @@ final class WorkoutBuilderModelTests: XCTestCase {
         let m = try await editor(of: Workout(name: "Push", weekdays: [1], order: 4, exercises: [],
                                              restSeconds: 90, notes: "Old"), in: store)
         let workouts = InMemoryWorkoutRepository(store: store)
-        for setting: WorkoutSetting in [.notes("New"), .restSeconds(nil), .weekdays([3])] {
+        for setting: WorkoutSetting in [.notes("New"), .restSeconds(nil), .weekdays([3]), .targets([.back])] {
             try await workouts.saveSetting(setting, for: m.workoutID)
         }
         m.name = "Push day"
@@ -481,7 +463,40 @@ final class WorkoutBuilderModelTests: XCTestCase {
         XCTAssertEqual(saved?.notes, "New")
         XCTAssertNil(saved?.restSeconds)
         XCTAssertEqual(saved?.weekdays, [3])
+        XCTAssertEqual(saved?.targets, [.back])
         XCTAssertEqual(saved?.order, 4)
+    }
+
+    /// Deleted on another device while it was open here: saving brings it back whole.
+    func testSavingADeletedWorkoutBringsBackItsSettings() async throws {
+        let store = MockStore(seeded: true)
+        let m = try await editor(of: Workout(name: "Push", weekdays: [1], order: 0, exercises: [],
+                                             targets: [.chest]), in: store)
+        m.apply(.notes("Belt on"))
+        m.apply(.targets([.back]))
+        try await InMemoryWorkoutRepository(store: store).deleteWorkout(id: m.workoutID)
+        await m.save()
+        let saved = store.allWorkouts.first { $0.id == m.workoutID }
+        XCTAssertEqual(saved?.notes, "Belt on")
+        XCTAssertEqual(saved?.targets, [.back])
+        XCTAssertEqual(saved?.weekdays, [1])
+    }
+
+    /// "Try again" can still be waiting when coming back to the screen loads it again.
+    func testALateReplyDoesNotReplaceNewerEdits() async {
+        let repo = PausedWorkouts(workout: Workout(name: "Push", order: 0, exercises: []))
+        let m = WorkoutBuilderModel(workoutID: repo.workout.id,
+                                    catalog: InMemoryExerciseRepository(store: MockStore()), workouts: repo)
+        repo.isPaused = true
+        let slow = Task { await m.load() }
+        while repo.waiting == nil { await Task.yield() }
+        repo.isPaused = false
+        await m.load()
+        m.name = "Push day"
+        repo.waiting?.resume()
+        await slow.value
+        XCTAssertEqual(m.name, "Push day")
+        XCTAssertEqual(m.loadState, .loaded)
     }
 
     /// The screen asks to load each time it appears, for example after switching tabs.
@@ -489,8 +504,31 @@ final class WorkoutBuilderModelTests: XCTestCase {
         let store = MockStore(seeded: true)
         let m = try await editor(of: Workout(name: "Push", order: 0, exercises: []), in: store)
         m.name = "Push day"
+        m.addExercise(SampleData.exercises[0])
+        store.forceError = true
+        await m.load()
+        store.forceError = false
         await m.load()
         XCTAssertEqual(m.name, "Push day")
+        XCTAssertEqual(m.items.map(\.exercise), [SampleData.exercises[0]])
+        XCTAssertEqual(m.loadState, .loaded)
+    }
+
+    /// With nothing to lose, it takes in what another device added, so that saving here
+    /// doesn't remove it.
+    func testComingBackToAnUntouchedEditorTakesInNewExercises() async throws {
+        let store = MockStore(seeded: true)
+        var workout = Workout(name: "Push", order: 0, exercises: [
+            WorkoutExercise(exercise: SampleData.exercises[0], sets: [SetSpec(reps: 8, rir: 2, type: .working)])])
+        let m = try await editor(of: workout, in: store)
+        let rows = m.items.map(\.id)
+        await m.load()
+        XCTAssertEqual(m.items.map(\.id), rows, "nothing changed, so the rows are the same ones")
+
+        workout.exercises.append(WorkoutExercise(exercise: SampleData.exercises[1], sets: []))
+        _ = try await InMemoryWorkoutRepository(store: store).saveWorkout(workout)
+        await m.load()
+        XCTAssertEqual(m.items.map(\.exercise), Array(SampleData.exercises[0...1]))
     }
 
     // BAK-69 — per-exercise tempo capture + draft round-trip.

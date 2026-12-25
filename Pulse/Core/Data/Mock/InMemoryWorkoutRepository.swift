@@ -21,7 +21,6 @@ struct InMemoryWorkoutRepository: WorkoutRepository {
         if let (pi, wi) = place(of: workout.id) {
             var stored = store.programs[pi].workouts[wi]
             stored.name = workout.name
-            stored.targets = workout.targets
             stored.exercises = workout.exercises
             store.programs[pi].workouts[wi] = stored
             return stored

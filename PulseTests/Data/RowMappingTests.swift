@@ -143,7 +143,7 @@ final class RowMappingTests: XCTestCase {
             let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             return Set(try XCTUnwrap(object).keys)
         }
-        XCTAssertEqual(try keys(row), ["id", "name", "targets"])
+        XCTAssertEqual(try keys(row), ["id", "name"])
         row.programId = UUID()
         XCTAssertEqual(try keys(row), ["id", "name", "targets", "program_id", "weekdays", "order",
                                        "rest_seconds", "notes"])
