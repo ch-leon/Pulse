@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 @MainActor
 @Observable
@@ -16,6 +17,8 @@ final class WorkoutSettingsModel {
     private(set) var saveState: SaveState = .idle
 
     let workoutID: Workout.ID
+    /// Tells the screen behind the sheet about each change as it is made, before it is stored.
+    @ObservationIgnored var onChange: (WorkoutSetting) -> Void = { _ in }
     /// The notes last known to be stored, or nil until the workout has been fetched.
     private var savedNotes: String?
     /// Whether changes can be made: once the workout has been fetched, even while the
@@ -70,6 +73,7 @@ final class WorkoutSettingsModel {
 
     private func persist(_ setting: WorkoutSetting) async {
         guard canEdit else { return }
+        onChange(setting)
         await enqueue { await self.save(setting) }
     }
 

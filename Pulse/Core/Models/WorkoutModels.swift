@@ -132,6 +132,17 @@ enum WorkoutSetting: Equatable {
     case notes(String)
 }
 
+extension Workout {
+    mutating func apply(_ setting: WorkoutSetting) {
+        switch setting {
+        case .weekdays(let days): weekdays = days
+        case .targets(let targets): self.targets = targets
+        case .restSeconds(let seconds): restSeconds = seconds
+        case .notes(let notes): self.notes = notes
+        }
+    }
+}
+
 struct Program: Codable, Equatable, Identifiable {
     var id = UUID()
     var name: String

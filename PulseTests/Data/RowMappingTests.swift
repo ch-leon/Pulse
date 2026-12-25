@@ -133,11 +133,9 @@ final class RowMappingTests: XCTestCase {
         XCTAssertNil(absent.weight)
     }
 
-    /// BAK-235: a nil planned weight must encode as an explicit `"weight": null`
-    /// — PostgREST bulk inserts reject mixed key sets, so every row in one
-    /// insert has to carry the same keys.
-    // Issue #107: an update that named a program would move the workout to it.
-    func testWorkoutWriteRowNamesAProgramOnlyWhenGivenOne() throws {
+    // Issues #107 and #110: an edit that sent the program or the settings could move the
+    // workout, or put old settings back.
+    func testAWorkoutIsWrittenWholeOnlyWhenGivenAProgram() throws {
         var row = WorkoutWriteRow(id: UUID(), name: "Push", weekdays: [], order: 0, targets: [],
                                   restSeconds: nil, notes: "")
         func keys(_ value: some Encodable) throws -> Set<String> {
@@ -145,15 +143,19 @@ final class RowMappingTests: XCTestCase {
             let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             return Set(try XCTUnwrap(object).keys)
         }
-        XCTAssertFalse(try keys(row).contains("program_id"))
+        XCTAssertEqual(try keys(row), ["id", "name"])
         row.programId = UUID()
-        XCTAssertTrue(try keys(row).contains("program_id"))
+        XCTAssertEqual(try keys(row), ["id", "name", "targets", "program_id", "weekdays", "order",
+                                       "rest_seconds", "notes"])
         XCTAssertEqual(try keys(WorkoutSettingRow(setting: .restSeconds(nil))), ["rest_seconds"])
         XCTAssertEqual(try keys(WorkoutSettingRow(setting: .weekdays([1]))), ["weekdays"])
         XCTAssertEqual(try keys(WorkoutSettingRow(setting: .targets([.chest]))), ["targets"])
         XCTAssertEqual(try keys(WorkoutSettingRow(setting: .notes("x"))), ["notes"])
     }
 
+    /// BAK-235: a nil planned weight must encode as an explicit `"weight": null`
+    /// — PostgREST bulk inserts reject mixed key sets, so every row in one
+    /// insert has to carry the same keys.
     func testSetSpecWriteRowEncodesExplicitNullWeight() throws {
         let row = SetSpecWriteRow(id: UUID(), workoutExerciseId: UUID(),
                                   reps: 8, rir: 2, type: "working", order: 0, weight: nil)
