@@ -74,7 +74,7 @@ final class WorkoutLiveActivityContentTests: XCTestCase {
         XCTAssertEqual(s.phase, .rest)
         XCTAssertEqual(s.restEndsAt, t0.addingTimeInterval(90))
         XCTAssertEqual(s.totalRest, 90)
-        XCTAssertEqual(s.restFraction(now: t0.addingTimeInterval(45)), 0.5, accuracy: 0.001)
+        XCTAssertEqual(s.restInterval(now: t0.addingTimeInterval(45)), t0...t0.addingTimeInterval(90))
     }
 
     // AC6/AC12: superset mid-pair → isMidPair, no rest, partner ssLabel in UP NEXT

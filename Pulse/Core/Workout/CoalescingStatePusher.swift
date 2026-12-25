@@ -14,6 +14,7 @@ final class CoalescingStatePusher<State> {
     private let apply: @MainActor (State) async -> Void
     private var pending: State?
     private var draining = false
+    private var drainTask: Task<Void, Never>?
 
     /// `apply` performs the actual async push (e.g. `Activity.update`). It is
     /// only ever awaited from one drain loop at a time, on the main actor.
@@ -28,8 +29,11 @@ final class CoalescingStatePusher<State> {
         pending = state
         guard !draining else { return }
         draining = true
-        Task { await self.drain() }
+        drainTask = Task { await self.drain() }
     }
+
+    /// Returns once everything pushed so far has been applied.
+    func settle() async { await drainTask?.value }
 
     /// Drop any buffered (not-yet-applied) state — e.g. when the target of the
     /// pushes is being torn down and a stale update must not race the teardown.

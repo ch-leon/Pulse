@@ -3,6 +3,7 @@ import SwiftUI
 struct ActiveWorkoutFlowView: View {
     @Bindable var model: ActiveWorkoutModel
     @Environment(Theme.self) private var theme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var liveActivity: WorkoutLiveActivityController?
     /// Mirrors the active session to the paired Apple Watch (BAK-37). A
     /// projection like `liveActivity` — synced at the same engine-transition
@@ -73,9 +74,12 @@ struct ActiveWorkoutFlowView: View {
                     channel: WCSessionWorkoutSyncChannel(),
                     soundOnRestEnd: { model.soundOnRestEnd })
             }
+            liveActivity?.onSkip = { [weak bridge = watchBridge] in bridge?.sync() }
             liveActivity?.sync()
             watchBridge?.sync()
         }
+        // Clears the "Open Pulse" note left by a long gap between sets.
+        .onChange(of: scenePhase) { if scenePhase == .active { liveActivity?.sync() } }
         .onChange(of: model.phase) { liveActivity?.sync(); watchBridge?.sync() }
         .onChange(of: model.stepIdx) { liveActivity?.sync(); watchBridge?.sync() }
         .onChange(of: model.restEndsAt) { liveActivity?.sync(); watchBridge?.sync() }

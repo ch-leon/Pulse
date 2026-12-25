@@ -1,11 +1,11 @@
 import Foundation
 
 /// Shared rest-countdown math + mm:ss formatting for every surface that renders
-/// a rest ring (in-app `RestView`, the Live Activity, the watch). Pure
-/// Foundation, compiled into the app, PulseWidgets, and PulseWatch targets so
-/// the ring fraction and label can't drift between processes (BAK-234 — it was
-/// previously implemented separately in `WorkoutActivityAttributes`,
-/// `WorkoutSyncSnapshot`, `RestView`, and `WatchRestView`).
+/// a rest ring (in-app `RestView`, the watch). Pure Foundation, compiled into
+/// the app and PulseWatch targets so the ring fraction and label can't drift
+/// between processes (BAK-234 — it was previously implemented separately in
+/// `WorkoutSyncSnapshot`, `RestView`, and `WatchRestView`). The Live Activity
+/// uses the system's own countdown instead (#118).
 enum RestClock {
     /// remaining / total, clamped to 0...1 — drives the rest rings.
     static func fraction(endsAt: Date?, total: TimeInterval, now: Date = Date()) -> Double {

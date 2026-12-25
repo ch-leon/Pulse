@@ -18,7 +18,7 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         var ssLabel: String?            // "1A"/"1B" for supersets
         var isMidPair: Bool             // engine step.rest == false within a pair
         var restEndsAt: Date?           // absolute end; nil when phase == .active
-        var totalRest: TimeInterval     // ring fraction base; 0 when active / no rest (restFraction guards on it)
+        var totalRest: TimeInterval     // ring length; 0 when active / no rest (restInterval guards on it)
         var nextExerciseName: String?   // UP NEXT preview
         var nextReps: Int?
         var nextWeight: Double?
@@ -31,10 +31,17 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         /// together, so no cross-version decode concern here.
         var unit: Units = .kg
 
-        /// remaining / totalRest, clamped to 0...1. Drives the rest ring.
-        /// Delegates to the shared `RestClock` (BAK-234).
-        func restFraction(now: Date = Date()) -> Double {
-            RestClock.fraction(endsAt: restEndsAt, total: totalRest, now: now)
+        /// The whole rest, for the system's self-updating ring. Nil once it is over,
+        /// or when there is no rest.
+        func restInterval(now: Date = Date()) -> ClosedRange<Date>? {
+            guard let end = restEndsAt, end > now, totalRest > 0 else { return nil }
+            return end.addingTimeInterval(-totalRest)...end
+        }
+
+        /// When to stop showing this if the app never updates it again, for example
+        /// because iOS closed the app: half an hour after the rest or the last change.
+        func staleDate(now: Date = Date()) -> Date {
+            max(now, restEndsAt ?? now).addingTimeInterval(30 * 60)
         }
     }
 

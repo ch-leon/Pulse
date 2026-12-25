@@ -15,4 +15,9 @@ struct PulseApp: App {
                 .environment(container)
         }
     }
+
+    init() {
+        // Not in the UI-test world, which never starts one (BAK-264).
+        if !RepositoryContainer.useMock() { ActivityKitHandle.endLeftovers() }
+    }
 }

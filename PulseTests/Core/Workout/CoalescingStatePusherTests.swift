@@ -87,6 +87,24 @@ final class CoalescingStatePusherTests: XCTestCase {
         XCTAssertEqual(gate.applied, [1, 3])  // 2 never applied; order preserved
     }
 
+    // Skip rest waits for this, because iOS may suspend the app straight after (#118).
+    func testSettleReturnsOnlyOnceTheNewestStateIsApplied() async {
+        let gate = GatedApply()
+        let pusher = CoalescingStatePusher<Int> { await gate.apply($0) }
+        await pusher.settle()                 // nothing pushed yet: returns at once
+        pusher.push(1)
+        await settle()
+        pusher.push(2)
+        var settled = false
+        let waiting = Task { await pusher.settle(); settled = true }
+        gate.releaseNext()                    // 1 applied, 2 still on its way
+        await settle()
+        XCTAssertFalse(settled)
+        gate.releaseNext()
+        await waiting.value
+        XCTAssertEqual(gate.applied, [1, 2])
+    }
+
     // cancelPending drops a buffered state (end() must not race a stale update).
     func testCancelPendingDropsBufferedState() async {
         let gate = GatedApply()

@@ -32,14 +32,14 @@ final class WorkoutLiveActivityIntegrationTests: XCTestCase {
     }
 
     // Edge case: Live Activities unavailable → start is a no-op; the flow is unaffected and nothing crashes
-    func testDeniedActivityDoesNotCrashFlow() {
+    func testDeniedActivityDoesNotCrashFlow() async {
         let model = startedModel()
         let handle = DenyingActivityHandle()
         let c = WorkoutLiveActivityController(model: model, handle: handle, paletteProvider: { .coastal })
         c.sync()                                       // start attempted but denied
         XCTAssertFalse(handle.isRunning)
         model.logSet(reps: 15, weight: 60); c.sync()   // → rest: update attempted on denied handle
-        c.afterRest(); c.sync()                        // advance: another push, still safe
+        await c.afterRest(); c.sync()                        // advance: another push, still safe
         XCTAssertFalse(handle.isRunning)
         model.endWorkout(); c.sync()                   // end is a no-op (never running)
         XCTAssertFalse(handle.isRunning)
@@ -52,5 +52,6 @@ final class DenyingActivityHandle: LiveActivityHandle {
     var isRunning: Bool { false }
     func start(_ state: WorkoutActivityAttributes.ContentState, name: String) {}
     func update(_ state: WorkoutActivityAttributes.ContentState) {}
+    func settle() async {}
     func end() {}
 }
