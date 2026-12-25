@@ -143,6 +143,11 @@ private final class PendingSessionFiles {
         let next = pending.filter { $0.id != session.id } + [session]
         try JSONEncoder().encode(next).write(to: fileURL, options: .atomic)
         pending = next
+        // Trying a refused session again must not list it twice.
+        if quarantined.contains(where: { $0.id == session.id }) {
+            quarantined.removeAll { $0.id == session.id }
+            persistQuarantine()
+        }
     }
 
     func remove(id: WorkoutSession.ID) {
