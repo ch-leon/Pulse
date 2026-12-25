@@ -2,6 +2,12 @@
 
 Append-only log of merges and holds. Most recent first.
 
+## 2026-12-25 — MERGED — Stop two false alarms in the build (PR #155)
+
+[PR 155](https://github.com/ch-leon/Pulse/pull/155) closes #150 and #153. High risk, because it changes the build workflow. Merged with Leon's approval after two independent reviews passed it. A few UI tests still use 90-second rests. [Verification](runs/20261225-steadier-builds/verification.md) · [Deep review](runs/20261225-steadier-builds/deep-review-report.md)
+
+**Revert:** `git revert f63f7917c17d3ac6e63754ddfa5648eede6bd14a`
+
 ## 2026-12-25 — MERGED — Keep unsaved workout edits (PR #154)
 
 [PR 154](https://github.com/ch-leon/Pulse/pull/154) closes #110. High risk, because it touches the data layer. Merged with Leon's approval after two reviews; the first reviewer held it twice, and both passed the fixes. Saving a routine still writes each of its workouts whole. [Verification](runs/20261225-editor-edits/verification.md) · [Deep review](runs/20261225-editor-edits/deep-review-report.md)
