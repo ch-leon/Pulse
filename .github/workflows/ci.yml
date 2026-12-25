@@ -25,6 +25,9 @@ jobs:
         run: |
           scripts/check-migration-versions.sh
           scripts/check-design-tokens.sh
+      # Linux may otherwise give one of the test database's ports to a download.
+      - name: Reserve the Supabase ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - uses: supabase/setup-cli@v1
         with:
           version: latest
