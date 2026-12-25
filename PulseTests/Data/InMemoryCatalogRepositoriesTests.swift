@@ -59,6 +59,23 @@ final class InMemoryCatalogRepositoriesTests: XCTestCase {
         XCTAssertTrue(names.contains("Arms Day"))
     }
 
+    // Issue #107: only a new workout joins the active program.
+    func testSavingAWorkoutNeverMovesItToAnotherProgram() async throws {
+        let store = MockStore(seeded: false)
+        let repo = InMemoryWorkoutRepository(store: store)
+        var push = Workout(name: "Push", order: 0, exercises: [])
+        store.programs = [Program(name: "Old", weeks: 6, workouts: [push]),
+                          Program(name: "Current", weeks: 6, isActive: true, workouts: [])]
+        push.name = "Push day"
+        _ = try await repo.saveWorkout(push)
+        try await repo.saveSetting(.notes("Warm up first"), for: push.id)
+        XCTAssertEqual(store.programs.map { $0.workouts.map(\.name) }, [["Push day"], []])
+        XCTAssertEqual(store.programs[0].workouts[0].notes, "Warm up first")
+
+        _ = try await repo.saveWorkout(Workout(name: "Pull", order: 1, exercises: []))
+        XCTAssertEqual(store.programs.map { $0.workouts.map(\.name) }, [["Push day"], ["Pull"]])
+    }
+
     func testAlternativesAreSameMuscleAndExcludeSelf() async throws {
         let repo = InMemoryExerciseRepository(store: MockStore())
         let bench = SampleData.exercises.first { $0.name == "Bench Press" }!

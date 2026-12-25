@@ -107,6 +107,7 @@ private struct NoWorkouts: WorkoutRepository {
     func fetchWorkout(id: Workout.ID) async throws -> Workout? { nil }
     func todaysWorkout(on date: Date) async throws -> Workout? { nil }
     func saveWorkout(_ workout: Workout) async throws -> Workout { workout }
+    func saveSetting(_ setting: WorkoutSetting, for id: Workout.ID) async throws { throw URLError(.notConnectedToInternet) }
     func deleteWorkout(id: Workout.ID) async throws {}
 }
 

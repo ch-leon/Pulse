@@ -70,5 +70,6 @@ final class FakeWorkoutRepository: WorkoutRepository {
     func fetchWorkout(id: Workout.ID) async throws -> Workout? { workouts.first { $0.id == id } }
     func todaysWorkout(on date: Date) async throws -> Workout? { nil }
     func saveWorkout(_ workout: Workout) async throws -> Workout { workout }
+    func saveSetting(_ setting: WorkoutSetting, for id: Workout.ID) async throws {}
     func deleteWorkout(id: Workout.ID) async throws {}
 }

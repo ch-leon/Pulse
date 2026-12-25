@@ -5,18 +5,44 @@ import Supabase
 /// state and finishing) vs a hard error (keep the blocking BAK-31 retry UI).
 /// Buffering is unconditional regardless — this only drives presentation.
 enum SaveClassification {
-    /// True for the connectivity-related `URLError`s a flaky gym network produces.
+    /// True for the connectivity-related `URLError`s a flaky gym network produces. A login
+    /// lasts an hour, so without a connection it often can't be refreshed. A request that
+    /// goes ahead anyway fails with `userAuthenticationRequired` (`AnonymousRequestBlocker`).
     static func isOffline(_ error: Error) -> Bool {
         guard let urlError = error as? URLError else { return false }
         switch urlError.code {
         case .notConnectedToInternet, .networkConnectionLost, .timedOut,
              .cannotConnectToHost, .cannotFindHost, .dataNotAllowed,
-             .internationalRoamingOff, .callIsActive:
+             .internationalRoamingOff, .callIsActive, .userAuthenticationRequired:
             return true
         default:
             return false
         }
     }
+
+    /// True when the server refused the session itself, so sending it again can't help.
+    /// Server trouble, a rate limit or a login problem can pass, so those are false (#144).
+    static func isRefusal(_ error: Error) -> Bool {
+        switch error {
+        case is URLError, is AuthError, is CancellationError:
+            return false
+        case let error as HTTPError:
+            let status = error.response.statusCode
+            return (400..<500).contains(status) && ![401, 408, 429].contains(status)
+        case let error as PostgrestError:
+            // Without a code, the answer came from in front of the database. It is empty
+            // when the database went down since the last request.
+            guard let code = error.code, !code.isEmpty else { return false }
+            return !passingCodes.contains { code.hasPrefix($0) }
+        default:
+            return true
+        }
+    }
+
+    /// Starts of the error codes for: database unreachable, login not accepted, lost
+    /// connection, out of resources, shutting down or timed out, system fault, internal
+    /// error, conflicting writes, read-only, and locked.
+    private static let passingCodes = ["PGRST0", "PGRST3", "08", "53", "57", "58", "XX", "40", "25006", "55P03"]
 
     /// A user-facing message for a hard (non-offline) save failure, naming the actual
     /// cause instead of always blaming the connection. The full error is logged
@@ -71,9 +97,9 @@ final class BufferedSessionWriter: SessionWriter {
     }
     private var deliveries: [DeliveryKey: Task<Void, Error>] = [:]
 
-    /// The most recent *hard* (non-offline) flush failure, surfaced so a permanently
+    /// The most recent refusal in a flush, surfaced so a permanently
     /// stuck buffer isn't silent (BAK-67). Nil while the buffer is healthy or the only
-    /// failures are transient/offline; cleared as soon as a flush makes progress.
+    /// failures may pass; cleared as soon as a flush makes progress.
     private var flushError: (scope: PendingSessionStore.Scope, message: String)?
     var lastFlushError: String? { flushError?.scope == store.scope ? flushError?.message : nil }
 
@@ -113,7 +139,7 @@ final class BufferedSessionWriter: SessionWriter {
                 if automatic, store.scope == scope,
                    store.all(in: scope).first(where: { $0.id == session.id }) == session,
                    !(error is PendingSessionAccountError),
-                   !SaveClassification.isOffline(error) {
+                   SaveClassification.isRefusal(error) {
                     store.quarantine(id: session.id, in: scope)
                     flushError = (scope, SaveClassification.failureMessage(for: error))
                 }
@@ -138,8 +164,9 @@ final class BufferedSessionWriter: SessionWriter {
     }
 
     /// Drains the buffer best-effort and serially. An offline failure stops the
-    /// pass (nothing behind it can succeed until reconnect) and stays quiet. A
-    /// hard error (duplicate row, FK, auth) won't fix itself on plain retry, so
+    /// pass (nothing behind it can succeed until reconnect) and stays quiet. After
+    /// server trouble the entry waits for the next pass and the rest are still tried.
+    /// A session the server refuses won't get through on plain retry, so
     /// the entry is quarantined — persisted separately, surfaced via
     /// `lastFlushError` (BAK-65/BAK-67 channel) — and the pass CONTINUES, so one
     /// poisoned session can never block every session queued behind it (BAK-214).
@@ -157,6 +184,7 @@ final class BufferedSessionWriter: SessionWriter {
                 try await deliver(session, in: scope, automatic: true)
             } catch {
                 guard store.scope == scope, !(error is PendingSessionAccountError) else { return }
+                print("[Pulse] waiting session not synced: \(error)")
                 if SaveClassification.isOffline(error) { break }
             }
         }

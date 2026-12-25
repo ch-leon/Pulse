@@ -2,7 +2,7 @@ import Foundation
 import Supabase
 
 /// Workouts (routines). Reads hydrate the full exercise/set graph. A workout must
-/// belong to a program (FK), so `saveWorkout` attaches the draft to the user's
+/// belong to a program (FK), so `saveWorkout` attaches a new one to the user's
 /// active program (falling back to their first program), mirroring the mock.
 struct SupabaseWorkoutRepository: WorkoutRepository {
     let client: SupabaseClient
@@ -10,6 +10,7 @@ struct SupabaseWorkoutRepository: WorkoutRepository {
     static let graphSelect = "*,workout_exercises(*,exercises(*,variations!variations_exercise_id_fkey(*),exercise_notes(text)),set_specs(*))"
 
     private struct ProgramIDRow: Decodable { let id: UUID; let isActive: Bool }
+    private struct IDRow: Decodable { let id: UUID }
 
     func fetchWorkouts() async throws -> [Workout] {
         let rows: [WorkoutRow] = try await client
@@ -35,24 +36,37 @@ struct SupabaseWorkoutRepository: WorkoutRepository {
     }
 
     func saveWorkout(_ workout: Workout) async throws -> Workout {
-        guard let programID = try await targetProgramID() else { throw RepositoryError.notFound }
-        // Upsert the workout's OWN row in place. A delete+reinsert (the previous
+        // Update the workout's OWN row in place. A delete+reinsert (the previous
         // approach) reset folder_id (not carried by WorkoutWriteRow) and tripped
         // plan_entries.workout_id's `on delete set null`, silently un-foldering the
-        // workout and wiping its specific-date schedule (BAK-60). Upsert touches only
-        // name/weekdays/order/targets; folder_id + plan_entries are left intact.
-        let row = WorkoutWriteRow(
-            id: workout.id, programId: programID, name: workout.name,
+        // workout and wiping its specific-date schedule (BAK-60). The update leaves
+        // folder_id, program_id and plan_entries intact; only a new workout is given
+        // a program.
+        var row = WorkoutWriteRow(
+            id: workout.id, name: workout.name,
             weekdays: workout.weekdays, order: workout.order,
             targets: workout.targets.map(\.rawValue),
             restSeconds: workout.restSeconds, notes: workout.notes)
-        try await client.from("workouts").upsert(row).execute()
+        let updated: [IDRow] = try await client.from("workouts")
+            .update(row).eq("id", value: workout.id.uuidString).select("id").execute().value
+        if updated.isEmpty {
+            guard let programID = try await targetProgramID() else { throw RepositoryError.notFound }
+            row.programId = programID
+            try await client.from("workouts").insert(row).execute()
+        }
         // Replace only the children: delete this workout's exercises (cascades
         // set_specs) then re-insert the exercise/set graph.
         try await client.from("workout_exercises")
             .delete().eq("workout_id", value: workout.id.uuidString).execute()
         try await WorkoutGraphWriter(client: client).insertChildren(of: workout)
         return try await fetchWorkout(id: workout.id) ?? workout
+    }
+
+    func saveSetting(_ setting: WorkoutSetting, for id: Workout.ID) async throws {
+        let updated: [IDRow] = try await client.from("workouts")
+            .update(WorkoutSettingRow(setting: setting)).eq("id", value: id.uuidString)
+            .select("id").execute().value
+        guard !updated.isEmpty else { throw RepositoryError.notFound }
     }
 
     func deleteWorkout(id: Workout.ID) async throws {

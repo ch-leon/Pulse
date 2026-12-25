@@ -22,12 +22,19 @@ struct WorkoutSettingsSheet: View {
     var body: some View {
         SheetChrome(eyebrow: "WORKOUT", title: "\(title).", onClose: { dismiss() }) {
             VStack(alignment: .leading, spacing: theme.spacing[4]) {
-                scheduleSection
-                targetsSection
-                restSection
-                notesSection
-                folderSection
-                deleteSection
+                if model.loadState == .error {
+                    loadError
+                } else {
+                    Group {
+                        scheduleSection
+                        targetsSection
+                        restSection
+                        notesSection
+                        folderSection
+                        deleteSection
+                    }
+                    .disabled(!model.canEdit)
+                }
                 // Failed writes surface here instead of being swallowed; the
                 // sheet stays open so the user can retry or cancel (BAK-228).
                 if case let .error(msg) = model.saveState {
@@ -39,6 +46,18 @@ struct WorkoutSettingsSheet: View {
             .task { await model.load() }
             .onDisappear { Task { await model.setNotes(model.notes) } }   // commit typed notes on dismiss
         }
+    }
+
+    private var loadError: some View {
+        VStack(spacing: theme.spacing[3]) {
+            Text("Couldn't load these settings.")
+                .pulseStyle(.body).foregroundStyle(theme.inkSoft)
+                .accessibilityIdentifier("settings.load-error")
+            Button("Try again") { Task { await model.load() } }
+                .buttonStyle(PressableButtonStyle(variant: .secondary, size: .md))
+                .accessibilityIdentifier("settings.retry")
+        }
+        .frame(maxWidth: .infinity).padding(.top, theme.spacing[5])
     }
 
     private var scheduleSection: some View {

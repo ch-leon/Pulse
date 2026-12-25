@@ -17,7 +17,8 @@ import Foundation
 /// No fabricated empty states: an offline failure with no snapshot for that
 /// exact request rethrows the original error, so screens show their real error
 /// state rather than a fake "you have no workouts". Hard (non-offline) errors
-/// — auth, server rejections — always rethrow; the cache never masks them.
+/// — server rejections, no account — always rethrow; the cache never masks them.
+/// A login that can't be refreshed counts as offline (`AnonymousRequestBlocker`).
 ///
 /// Write-through: a successful write drops the snapshots it made stale (the
 /// next successful read repopulates them). Failed writes drop nothing.
@@ -102,12 +103,21 @@ final class CachedWorkoutRepository: WorkoutRepository {
 
     func saveWorkout(_ workout: Workout) async throws -> Workout {
         let saved = try await inner.saveWorkout(workout)
-        // The list snapshot is stale; so is the program graph — it embeds
-        // workouts, and a standalone save is parented onto a program.
+        dropWorkoutSnapshots()
+        return saved
+    }
+
+    func saveSetting(_ setting: WorkoutSetting, for id: Workout.ID) async throws {
+        try await inner.saveSetting(setting, for: id)
+        dropWorkoutSnapshots()
+    }
+
+    /// The list snapshot is stale; so is the program graph — it embeds
+    /// workouts, and a standalone save is parented onto a program.
+    private func dropWorkoutSnapshots() {
         cache.remove(prefix: "workouts.")
         cache.remove(prefix: "programs.")
         status.servedFresh()
-        return saved
     }
 
     func deleteWorkout(id: Workout.ID) async throws {

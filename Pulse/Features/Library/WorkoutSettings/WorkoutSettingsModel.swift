@@ -16,11 +16,13 @@ final class WorkoutSettingsModel {
     private(set) var saveState: SaveState = .idle
 
     let workoutID: Workout.ID
-    /// The full hydrated workout (incl. exercises). Every persist overrides ONE field
-    /// on this and re-saves it, so a settings change never drops exercises/identity.
-    private var workout: Workout?
-    /// Workout writes run one at a time: each save starts from the last one's
-    /// result, and none can land after a delete.
+    /// The notes last known to be stored, or nil until the workout has been fetched.
+    private var savedNotes: String?
+    /// Whether changes can be made: once the workout has been fetched, even while the
+    /// folder list is still loading. Before that, a change would start from nothing.
+    var canEdit: Bool { savedNotes != nil && !deleted }
+    /// Workout writes run one at a time, so the last change made is the one kept
+    /// and none can land after a delete.
     private var lastWrite: Task<Void, Never>?
     private let workoutRepo: any WorkoutRepository
     private let scheduleRepo: any ScheduleRepository
@@ -41,7 +43,7 @@ final class WorkoutSettingsModel {
         guard let w = try? await workoutRepo.fetchWorkout(id: workoutID) else {
             loadState = .error; return
         }
-        workout = w
+        savedNotes = w.notes
         weekdays = Set(w.weekdays)
         targets = Set(w.targets)
         restSeconds = w.restSeconds
@@ -66,18 +68,17 @@ final class WorkoutSettingsModel {
         await next.value
     }
 
-    private func persist(_ mutate: @escaping (inout Workout) -> Void) async {
-        await enqueue { await self.save(mutate) }
+    private func persist(_ setting: WorkoutSetting) async {
+        guard canEdit else { return }
+        await enqueue { await self.save(setting) }
     }
 
-    /// Re-saves the hydrated workout with one field changed. Preserves id/order/exercises.
-    private func save(_ mutate: (inout Workout) -> Void) async {
-        guard var w = workout else { return }
-        mutate(&w)
+    private func save(_ setting: WorkoutSetting) async {
+        guard canEdit else { return }
         saveState = .saving
         do {
-            _ = try await workoutRepo.saveWorkout(w)
-            workout = w
+            try await workoutRepo.saveSetting(setting, for: workoutID)
+            if case .notes(let notes) = setting { savedNotes = notes }
             saveState = .saved
         } catch {
             saveState = .error("Couldn't save changes. Try again.")
@@ -87,7 +88,7 @@ final class WorkoutSettingsModel {
     func toggleWeekday(_ day: Int) async {
         if weekdays.contains(day) { weekdays.remove(day) } else { weekdays.insert(day) }
         let canonical = [1, 2, 3, 4, 5, 6, 7].filter { weekdays.contains($0) }
-        await persist { $0.weekdays = canonical }
+        await persist(.weekdays(canonical))
     }
 
     func scheduleOnDate(_ date: Date) async {
@@ -103,26 +104,26 @@ final class WorkoutSettingsModel {
     func toggleTarget(_ m: MuscleGroup) async {
         if targets.contains(m) { targets.remove(m) } else { targets.insert(m) }
         let canonical = MuscleGroup.allCases.filter { targets.contains($0) }
-        await persist { $0.targets = canonical }
+        await persist(.targets(canonical))
     }
 
     func setRestSeconds(_ seconds: Int) async {
         let clamped = min(600, max(15, seconds))
         restSeconds = clamped
-        await persist { $0.restSeconds = clamped }
+        await persist(.restSeconds(clamped))
     }
 
     func useDefaultRest() async {
         restSeconds = nil
-        await persist { $0.restSeconds = nil }
+        await persist(.restSeconds(nil))
     }
 
     func setNotes(_ text: String) async {
-        // The sheet commits notes whenever it closes, so an unchanged value must
-        // not rewrite the workout.
-        guard let workout, workout.notes != text else { return }
+        // The sheet commits notes whenever it closes, so an unchanged value isn't
+        // worth a write.
+        guard let savedNotes, savedNotes != text else { return }
         notes = text
-        await persist { $0.notes = text }
+        await persist(.notes(text))
     }
 
     func setFolder(_ id: Folder.ID?) async {
@@ -142,16 +143,11 @@ final class WorkoutSettingsModel {
 
     private func remove() async {
         saveState = .saving
-        // Every save writes the hydrated workout, so keeping it would let the
-        // sheet's closing save bring the deleted workout back.
-        let removed = workout
-        workout = nil
         do {
             try await workoutRepo.deleteWorkout(id: workoutID)
             deleted = true
             saveState = .saved
         } catch {
-            workout = removed
             saveState = .error("Couldn't delete this workout. Try again.")
         }
     }
