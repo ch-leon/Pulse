@@ -126,7 +126,8 @@ private struct MachineSetupEditor: View {
     @Environment(Theme.self) private var theme
     @Environment(\.machinePhotoStore) private var photos
     @Environment(\.dismiss) private var dismiss
-    let units: Units
+    /// Kept from when the form opened, so a settings change can't reinterpret the loads.
+    @State private var units: Units
     let adding: Bool
     let save: (Machine) async -> Bool
     let onFinish: () -> Void
@@ -139,7 +140,7 @@ private struct MachineSetupEditor: View {
 
     init(initial: Machine, units: Units, adding: Bool,
          save: @escaping (Machine) async -> Bool, onFinish: @escaping () -> Void) {
-        self.units = units
+        _units = State(initialValue: units)
         self.adding = adding
         self.save = save
         self.onFinish = onFinish

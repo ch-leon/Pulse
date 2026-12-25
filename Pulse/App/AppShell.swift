@@ -16,10 +16,6 @@ struct AppShell: View {
     @State private var todayModel: TodayModel
     /// Held for dev-user sign-in (`bootstrap()`); children resolve it from the environment.
     private let container: RepositoryContainer
-    /// The app-wide kg/lb preference mirror (BAK-239). Seeded here once the
-    /// persisted settings load; the You tab writes it; the models that bake
-    /// weight strings (session engine, Today recap) are kept in sync below.
-    private let unitsStore: UnitsStore
     /// Mirrors the Today snapshot to the widget App Group (BAK-19).
     private let widgetWriter: WidgetSnapshotWriter
     /// Durable store for the in-progress session (BAK-265). Held here so launch
@@ -29,11 +25,8 @@ struct AppShell: View {
     /// A session recovered from `activeSessionStore` at launch, offered as a
     /// "Resume workout?" banner until the user resumes or discards it (BAK-265).
     @State private var resumable: ActiveSessionSnapshot?
-    init(container: RepositoryContainer, unitsStore: UnitsStore = UnitsStore()) {
-        self.unitsStore = unitsStore
+    init(container: RepositoryContainer) {
         self.container = container
-        // Seed autoProgress from the default; the persisted value is applied once
-        // settings load asynchronously in `.task` (BAK-44), mirroring defaultRestSeconds.
         // Live path uses the real catalog (swaps) + session log (progression); the
         // `-uiMock` path keeps the deterministic mocks for tests/previews (BAK-42).
         let useMock = RepositoryContainer.useMock()
@@ -74,7 +67,6 @@ struct AppShell: View {
                 ? NoopRestEndNotificationScheduler()
                 : UNRestEndNotificationScheduler(),
             store: sessionStore,
-            autoProgress: UserSettings.default.autoProgressWeight,
             // Separate from `swaps` on purpose: that seam only reads a catalog,
             // while creating an exercise from the Swap sheet needs the writable
             // repository. The saved exercise is swapped in directly (by value),
@@ -165,7 +157,7 @@ struct AppShell: View {
         // Fan the preference out as a read-only environment value (BAK-239).
         // Injected here — a View body, where @Observable reads are tracked — so
         // every display surface below re-renders the moment the unit changes.
-        .environment(\.weightUnit, unitsStore.unit)
+        .environment(\.weightUnit, container.settings.current.units)
         // Machine photos (BAK-311) live in a temp dir under `-uiMock` so UI
         // tests never touch (or pollute) the simulator's Application Support.
         .environment(\.machinePhotoStore,
@@ -176,7 +168,7 @@ struct AppShell: View {
             offerSavedSession()   // local, so the banner never waits for the network
             await container.bootstrap()
             // First, so a workout resumed straight away uses the right units.
-            await applySettings()
+            try? await container.settings.load()
             if let cycle = try? await container.rollingCycles.load() {
                 session.rotationWorkoutIDs = Set(cycle.workoutIDs)
             }
@@ -186,15 +178,12 @@ struct AppShell: View {
         .onChange(of: todayModel.cycle) { _, cycle in
             session.rotationWorkoutIDs = Set(cycle?.workoutIDs ?? [])
         }
-        // Keep the active flow and Today recap in sync with the You-tab unit preference.
-        .onChange(of: unitsStore.unit) { _, unit in
-            session.units = unit
-            todayModel.units = unit
-        }
+        .onChange(of: container.settings.current, initial: true) { _, settings in session.settings = settings }
         .onChange(of: scenePhase) { _, phase in
             // Returning to the foreground is a good moment to retry a pending sync.
             if phase == .active {
                 Task {
+                    if !container.settings.isLoaded { try? await container.settings.load() }
                     await container.flushPending()
                     await recoverActiveSession()
                 }
@@ -279,21 +268,6 @@ struct AppShell: View {
                 }
                 .animation(.easeOut(duration: 0.28), value: resumable)
         }
-    }
-
-    /// BAK-63/BAK-44: apply the user's persisted preferences on appear — settings
-    /// load async but the session is built synchronously (per-workout rest
-    /// overrides still come from the workout itself).
-    private func applySettings() async {
-        guard let settings = try? await container.settings.load() else { return }
-        session.defaultRestSeconds = settings.defaultRestSeconds
-        session.autoProgress = settings.autoProgressWeight
-        // Seed the kg/lb preference (BAK-239) — the store fans it out to every
-        // display surface; the two models below bake weight strings themselves, so
-        // mirror it onto them directly.
-        unitsStore.unit = settings.units
-        session.units = settings.units
-        todayModel.units = settings.units
     }
 
     /// Offer the workout left on this device straight away. A finished one waits
@@ -412,5 +386,4 @@ struct AppShell: View {
 #Preview {
     AppShell(container: RepositoryContainer(useMock: true))
         .environment(Theme())
-        .environment(UnitsStore())
 }

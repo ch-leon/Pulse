@@ -20,7 +20,7 @@ struct TodaySnapshotComposer {
     var rollingCycles: (any RollingCycleRepository)?
     var bufferedSessions: () -> [WorkoutSession] = { [] }
 
-    func compose(now: Date, units: Units = .kg) async throws -> TodaySnapshot {
+    func compose(now: Date) async throws -> TodaySnapshot {
         let profile = try await user.currentProfile()
         // Pass `now` so the streak is computed against the same reference day as
         // the rest of the snapshot (consistent under the pinned mock/test clock).
@@ -53,7 +53,7 @@ struct TodaySnapshotComposer {
                                          sessions: history,
                                          allWorkouts: allWorkouts, cycle: cycle)
         let yesterday = composeRecap(completed.first, all: history,
-                                     workoutName: workoutName, units: units)
+                                     workoutName: workoutName)
 
         return TodaySnapshot(
             dateEyebrow: eyebrow(now),
@@ -158,21 +158,17 @@ struct TodaySnapshotComposer {
     // MARK: - Yesterday recap
 
     private func composeRecap(_ session: WorkoutSession?, all: [WorkoutSession],
-                              workoutName: [UUID: String], units: Units) -> SessionRecap? {
+                              workoutName: [UUID: String]) -> SessionRecap? {
         guard let session else { return nil }
         let minutes = session.endedAt.map {
             max(0, Int(($0.timeIntervalSince(session.startedAt) / 60).rounded()))
         } ?? 0
-        // Session volume stays canonical kg; display-convert at the end (BAK-239).
-        let compact = VolumeFormatter.compact(WorkoutAnalytics.sessionVolume(session), unit: units)
-        let suffix = units.suffix.uppercased()
-        let volumeText = compact.unit.isEmpty ? "\(compact.value) \(suffix)"
-                                              : "\(compact.value)\(compact.unit) \(suffix)"
-        let prs = SessionPRs.count(in: session, allSessions: all)
         return SessionRecap(
             sessionID: session.id,
             name: Self.displayName(of: session, workoutName: workoutName) ?? "Workout",
-            subline: "\(minutes)M · \(volumeText) · +\(prs) PR")
+            minutes: minutes,
+            volumeKg: WorkoutAnalytics.sessionVolume(session),
+            prCount: SessionPRs.count(in: session, allSessions: all))
     }
 
     /// The session's display name: the stored `workoutName` snapshot wins (it

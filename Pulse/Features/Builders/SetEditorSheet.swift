@@ -18,6 +18,8 @@ struct SetEditorSheet: View {
     @State private var repsDraft = ""
     @FocusState private var focusedWeight: Int?
     @State private var weightDraft = ""
+    /// The unit the focused weight is being typed in. Settings can arrive while typing.
+    @State private var typingUnit: Units?
     @State private var showTempoPicker = false
     // Shared column widths so the header labels line up with the data row.
     private let setColWidth: CGFloat = 28
@@ -258,8 +260,9 @@ struct SetEditorSheet: View {
     /// zero entry clears the target (the model stores nil, never 0).
     @ViewBuilder
     private func weightRow(item: BuilderExercise, idx: Int, set: SetSpec) -> some View {
+        let unit = focusedWeight == idx ? typingUnit ?? weightUnit : weightUnit
         HStack(spacing: theme.spacing[2]) {
-            StatLabel("WEIGHT · \(weightUnit.suffix.uppercased())")
+            StatLabel("WEIGHT · \(unit.suffix.uppercased())")
 
             TextField("—", text: Binding(
                 get: {
@@ -269,7 +272,7 @@ struct SetEditorSheet: View {
                     let sanitized = Self.sanitizedWeightInput(newValue)
                     weightDraft = sanitized
                     model.updateSetWeight(itemID: item.id, index: idx,
-                                          weight: Double(sanitized).map { weightUnit.toKg($0) })
+                                          weight: Double(sanitized).map { unit.toKg($0) })
                 }))
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.center)
@@ -279,7 +282,9 @@ struct SetEditorSheet: View {
                 .frame(width: 72)
                 .accessibilityIdentifier("set-weight-\(idx)")
                 .onChange(of: focusedWeight) { _, new in
-                    if new == idx { weightDraft = displayWeight(set.weight) }   // seed on focus-in; commit happens live in `set`
+                    guard new == idx else { return }
+                    typingUnit = weightUnit
+                    weightDraft = displayWeight(set.weight)   // seed on focus-in; commit happens live in `set`
                 }
 
             Spacer()

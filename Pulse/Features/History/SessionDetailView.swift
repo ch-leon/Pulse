@@ -32,6 +32,7 @@ struct SessionDetailView: View {
             model.units = weightUnit   // weight/volume strings display-convert (BAK-239)
             await model.load()
         }
+        .onChange(of: weightUnit) { _, unit in model.units = unit }
     }
 
     private var topBar: some View {

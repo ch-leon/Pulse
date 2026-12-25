@@ -3,6 +3,7 @@ import SwiftUI
 /// Tappable recap of the most recent prior session → pushes Session Detail (stub).
 struct YesterdayRow: View {
     @Environment(Theme.self) private var theme
+    @Environment(\.weightUnit) private var weightUnit
     let recap: SessionRecap
     let onTap: () -> Void
 
@@ -13,7 +14,7 @@ struct YesterdayRow: View {
                     Text(recap.name)
                         .pulseStyle(.rowTitle)
                         .foregroundStyle(theme.ink)
-                    Text(recap.subline)
+                    Text(recap.subline(units: weightUnit))
                         .pulseStyle(.captionEmphasis)
                         .foregroundStyle(theme.inkSoft)
                 }

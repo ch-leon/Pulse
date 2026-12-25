@@ -41,6 +41,19 @@ final class SessionDetailModelTests: XCTestCase {
         XCTAssertFalse(log.first?.volumeLabel.isEmpty ?? true)
     }
 
+    /// Issue #111: the unit can arrive after the session is already on screen.
+    func testAUnitChangeRewritesTheSessionWithoutLoadingItAgain() async {
+        let store = MockStore()
+        let m = model(store, id: store.sessions.first { $0.workoutID == SampleData.legsWorkout.id }!.id)
+        await m.load()
+        let volume = m.session?.volumeLabel
+        store.sessions = []                       // another load would fail
+        m.units = .lb
+        XCTAssertEqual(m.phase, .loaded)
+        XCTAssertTrue(m.session?.log.first?.detail.contains("lb") ?? false)
+        XCTAssertNotEqual(m.session?.volumeLabel, volume)
+    }
+
     func testSupersetMembersCombineIntoOneRow() async {
         // Legs workout has a "B" superset: Leg Curl + Calf Raise.
         let store = MockStore()

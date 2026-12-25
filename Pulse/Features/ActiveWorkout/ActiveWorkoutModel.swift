@@ -102,14 +102,23 @@ final class ActiveWorkoutModel {
     private(set) var saveState: SaveState = .idle
     private var pendingSession: WorkoutSession?
 
+    /// The lifter's settings, kept in step with `SettingsStore` by `AppShell`. Units
+    /// only affect what is shown and typed: every weight in this engine is kg.
+    var settings: UserSettings = .default {
+        didSet {
+            guard phase == .rest, isActive, soundOnRestEnd != oldValue.soundOnRestEnd else { return }
+            restNotifier.schedule(restEndsAt: soundOnRestEnd ? restEndsAt : nil, now: .now)
+        }
+    }
+    var units: Units { settings.units }
+    /// When false no rest cues fire; the rest itself still runs.
+    var soundOnRestEnd: Bool { settings.soundOnRestEnd }
+    private var autoProgress: Bool { settings.autoProgressWeight }
+
     // rest state (absolute end is Live-Activity-friendly). The effective rest is the
-    // workout's own override, else the user's global default (synced by AppShell).
-    var defaultRestSeconds: Int = 90
-    var restTotal: TimeInterval { TimeInterval(workout.restSeconds ?? defaultRestSeconds) }
+    // workout's own override, else the lifter's default.
+    var restTotal: TimeInterval { TimeInterval(workout.restSeconds ?? settings.defaultRestSeconds) }
     private(set) var restEndsAt: Date?
-    /// Mirrors `UserSettings.soundOnRestEnd`. When false, no cues fire (rest still
-    /// advances normally). Settable so the app shell can sync it from settings.
-    var soundOnRestEnd: Bool
     /// Edge-trigger guard: true once `warn()` has fired for the current rest.
     /// Re-armed to false on `startRest` and on any `adjustRest` that pushes
     /// remaining back above the 10s warn threshold.
@@ -151,16 +160,6 @@ final class ActiveWorkoutModel {
     var machineError: String?
 
     // progression
-    /// Mirrors `UserSettings.autoProgressWeight`. Default true so existing call
-    /// sites compile; `AppShell` seeds the default at init and overwrites it with
-    /// the user's persisted value once async settings load (BAK-44). Read per-step
-    /// in `suggestion(forStep:history:)`, so a late update takes effect.
-    var autoProgress: Bool
-    /// Mirrors `UserSettings.units` (BAK-239). Display/input conversion only —
-    /// every weight in this engine (seeds, logged sets, baselines, snapshots)
-    /// stays canonical kg. `AppShell` seeds it once settings load and keeps it
-    /// in sync when the You tab changes the preference.
-    var units: Units = .kg
     /// Shortened sessions prompt for rotation credit only for a workout in the configured cycle.
     var rotationWorkoutIDs: Set<UUID> = []
     /// Default kg increment for v1 (single value; per-movement is an Open Question).
@@ -192,9 +191,9 @@ final class ActiveWorkoutModel {
         self.restCue = restCue
         self.restNotifier = restNotifier
         self.store = store
-        self.soundOnRestEnd = soundOnRestEnd
-        self.autoProgress = autoProgress
         self.machineRepo = machineRepo
+        settings.soundOnRestEnd = soundOnRestEnd
+        settings.autoProgressWeight = autoProgress
     }
 
     var positionRepository: (any PositionRepository)?

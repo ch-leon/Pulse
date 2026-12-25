@@ -37,11 +37,11 @@ final class ActiveWorkoutModelTests: XCTestCase {
         let history = [SessionSet(exerciseID: UUID(), order: 9,
                                   reps: target.reps, weight: 60, type: .working)]
 
-        m.autoProgress = true
+        m.settings.autoProgressWeight = true
         let on = try XCTUnwrap(m.suggestion(forStep: step, history: history))
         XCTAssertEqual(on.weight, 62.5, accuracy: 0.001)   // hit target → +2.5
 
-        m.autoProgress = false
+        m.settings.autoProgressWeight = false
         let off = try XCTUnwrap(m.suggestion(forStep: step, history: history))
         XCTAssertEqual(off.weight, 60, accuracy: 0.001)    // off → repeat last
     }
@@ -734,7 +734,7 @@ final class ActiveWorkoutModelTests: XCTestCase {
         ])
         let m = makeModel()
         m.startWorkout(w)
-        m.autoProgress = false   // repeat-last → the suggestion IS the matched slot
+        m.settings.autoProgressWeight = false   // repeat-last → the suggestion IS the matched slot
         // Last session's pyramid rows as production wrote them: global step
         // indices 2/3/4 (the opener consumed steps 0–1), 12@60 → 10@70 → 8@80.
         let history = [
@@ -775,7 +775,7 @@ final class ActiveWorkoutModelTests: XCTestCase {
 
     func testEffectiveRestFallsBackToGlobalDefault() {
         let m = makeModel()
-        m.defaultRestSeconds = 75
+        m.settings.defaultRestSeconds = 75
         var w = ActiveWorkoutSample.workout
         w.restSeconds = nil
         m.startWorkout(w)

@@ -47,7 +47,8 @@ struct LoggedSetEditor: View {
 
 private struct SetCorrectionForm: View {
     let original: SessionSet
-    let units: Units
+    /// Kept from when the form opened, so a settings change can't reinterpret the weight.
+    @State private var units: Units
     let catalog: () async throws -> [Exercise]
     let machines: (Exercise.ID) async throws -> [Machine]
     let save: (SessionSet, Exercise) async throws -> Void
@@ -69,7 +70,7 @@ private struct SetCorrectionForm: View {
          machines: @escaping (Exercise.ID) async throws -> [Machine],
          save: @escaping (SessionSet, Exercise) async throws -> Void) {
         original = set
-        self.units = units
+        _units = State(initialValue: units)
         self.catalog = catalog
         self.machines = machines
         self.save = save
