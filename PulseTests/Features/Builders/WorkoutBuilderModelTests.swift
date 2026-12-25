@@ -482,6 +482,34 @@ final class WorkoutBuilderModelTests: XCTestCase {
         XCTAssertEqual(saved?.weekdays, [1])
     }
 
+    /// A save replaces the stored exercises in two steps, so one that fails halfway leaves
+    /// none. The editor then holds the only copy.
+    func testComingBackAfterAFailedSaveKeepsTheExercises() async throws {
+        let store = MockStore(seeded: true)
+        let workout = Workout(name: "Push", order: 0, exercises: [
+            WorkoutExercise(exercise: SampleData.exercises[0], sets: [SetSpec(reps: 8, rir: 2, type: .working)])])
+        let m = try await editor(of: workout, in: store)
+        store.forceError = true
+        await m.save()
+        store.forceError = false
+        var emptied = workout
+        emptied.exercises = []
+        _ = try await InMemoryWorkoutRepository(store: store).saveWorkout(emptied)
+        await m.load()
+        XCTAssertEqual(m.items.count, 1)
+        await m.save()
+        XCTAssertEqual(store.allWorkouts.first { $0.id == workout.id }?.exercises.count, 1)
+    }
+
+    func testAWorkoutDeletedElsewhereIsNotBroughtBackByAnUntouchedEditor() async throws {
+        let store = MockStore(seeded: true)
+        let m = try await editor(of: Workout(name: "Push", order: 0, exercises: []), in: store)
+        try await InMemoryWorkoutRepository(store: store).deleteWorkout(id: m.workoutID)
+        await m.load()
+        XCTAssertEqual(m.loadState, .error)
+        XCTAssertFalse(m.canSave)
+    }
+
     /// "Try again" can still be waiting when coming back to the screen loads it again.
     func testALateReplyDoesNotReplaceNewerEdits() async {
         let repo = PausedWorkouts(workout: Workout(name: "Push", order: 0, exercises: []))

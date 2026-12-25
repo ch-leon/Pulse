@@ -81,6 +81,39 @@ final class WorkoutDetailModelTests: XCTestCase {
         XCTAssertNil(model.workout?.restSeconds)
     }
 
+    // A load that began before the editor opened can still bring the old exercises.
+    func testALoadFromBeforeTheEditorOpenedDoesNotCount() async {
+        let (model, repo) = paused(workout([legExtension(reps: [10])]))
+        repo.isPaused = true
+        let early = Task { await model.load() }
+        while repo.waiting == nil { await Task.yield() }
+        model.editorOpened()
+        repo.waiting?.resume()
+        await early.value
+        XCTAssertFalse(model.canStart)
+        repo.isPaused = false
+        await model.load()
+        XCTAssertTrue(model.canStart)
+    }
+
+    // Opening the editor cancels a load that is still running, and the editor has its own
+    // settings sheet.
+    func testASettingChangedAgainInTheEditorWins() async {
+        let (model, repo) = paused(workout([legExtension(reps: [10])]))
+        repo.isPaused = true
+        let early = Task { await model.load() }
+        while repo.waiting == nil { await Task.yield() }
+        model.apply(.restSeconds(60))
+        model.editorOpened()
+        repo.waiting?.resume(throwing: URLError(.cancelled))
+        await early.value
+
+        repo.isPaused = false
+        repo.workout.restSeconds = 150
+        await model.load()
+        XCTAssertEqual(model.workout?.restSeconds, 150)
+    }
+
     // After an edit the copy held here is the old one. Coming back from another tab isn't
     // an edit, so a slow connection doesn't hold Start up then.
     func testStartWaitsForAFreshCopyOnlyAfterEditing() async {
@@ -156,13 +189,13 @@ final class WorkoutDetailModelTests: XCTestCase {
 /// Holds a fetch until the test lets it go.
 @MainActor
 final class PausedWorkouts: WorkoutRepository {
-    let workout: Workout
+    var workout: Workout
     var isPaused = false
-    var waiting: CheckedContinuation<Void, Never>?
+    var waiting: CheckedContinuation<Void, any Error>?
     init(workout: Workout) { self.workout = workout }
 
     func fetchWorkout(id: Workout.ID) async throws -> Workout? {
-        if isPaused { await withCheckedContinuation { waiting = $0 } }
+        if isPaused { try await withCheckedThrowingContinuation { waiting = $0 } }
         return workout
     }
     func fetchWorkouts() async throws -> [Workout] { [workout] }

@@ -24,7 +24,12 @@ final class WorkoutBuilderModel {
     /// name and exercises.
     private var stored: Workout?
     private var storedItems: [BuilderExercise] = []
-    private var hasUnsavedEdits: Bool { stored.map { $0.name != name || storedItems != items } ?? false }
+    /// A save that is running or failed counts too: the stored exercises can be gone by
+    /// then, and these are the only copy.
+    private var hasUnsavedEdits: Bool {
+        guard let stored else { return false }
+        return saveState != .idle || stored.name != name || storedItems != items
+    }
     /// Set in the settings sheet; the exercise picker opens on these.
     var targets: [MuscleGroup] { stored?.targets ?? [] }
     private let catalogRepo: any ExerciseRepository
@@ -46,12 +51,15 @@ final class WorkoutBuilderModel {
     /// loads again: it takes in a newer copy, but never over unsaved edits.
     func load() async {
         if loadState != .loaded { loadState = .loading }
-        let fetched = try? await workoutRepo.fetchWorkout(id: workoutID)
-        guard !hasUnsavedEdits else { return }
-        guard let w = fetched else {
+        let fetched: Workout?
+        do {
+            fetched = try await workoutRepo.fetchWorkout(id: workoutID)
+        } catch {
             if loadState != .loaded { loadState = .error }
             return
         }
+        guard !hasUnsavedEdits else { return }
+        guard let w = fetched else { loadState = .error; return }   // deleted elsewhere
         // The rows keep their identity unless the exercises really changed.
         let isSame = loadState == .loaded && w.name == name && w.exercises == stored?.exercises
         stored = w

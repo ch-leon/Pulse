@@ -47,7 +47,7 @@ struct WorkoutDetailView: View {
             }
         }
         .sheet(isPresented: $showSettings, onDismiss: {
-            if model.loadState == .error { Task { await model.load() } }
+            if model.loadState != .loaded { Task { await model.load() } }
         }) {
             WorkoutSettingsSheet(model: settingsModel(), title: model.title,
                                  onChange: { model.apply($0) },
