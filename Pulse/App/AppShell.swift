@@ -171,6 +171,11 @@ struct AppShell: View {
         }
         .task { await container.login.watchForSignOuts() }
         .onChange(of: container.login.state) { old, new in
+            if new == .signedOut {
+                // Neither can be answered without a login. A saved workout is offered again.
+                launcher.cancel()
+                resumable = nil
+            }
             guard old == .signedOut, new == .signedIn else { return }
             offerSavedSession()
             Task { await loadAccount() }
@@ -243,8 +248,8 @@ struct AppShell: View {
             ActiveWorkoutFlowView(model: session)
                 .accessibilityIdentifier("activeFlow.root")
         } else if container.login.state == .signedOut {
-            // Below the workout on purpose: a login that ends mid-workout doesn't
-            // interrupt it unless the phone no longer knows whose workout it is.
+            // Usually the refused login is gone from the phone, so this also covers a
+            // workout in progress. It stays in `session` and returns after signing in.
             SignInView(login: container.login, hasUnfinishedWorkout: session.isActive)
         } else if container.login.state == .checking {
             theme.bg.ignoresSafeArea()

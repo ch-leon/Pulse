@@ -116,10 +116,12 @@ private final class PretendLoginServer: URLProtocol {
             return
         case .refuse(let code, let name):
             status = code
-            body = Data(#"{"code":\#(code),"error_code":"\#(name)","msg":"refused"}"#.utf8)
+            body = Data(#"{"code":"\#(name)","message":"refused"}"#.utf8)
         }
         guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil,
-                                             headerFields: ["Content-Type": "application/json"]) else { return }
+                                             headerFields: ["Content-Type": "application/json",
+                                                            // Says that `code` is the error's name.
+                                                            "X-Supabase-Api-Version": "2024-01-01"]) else { return }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
