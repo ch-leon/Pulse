@@ -7,7 +7,7 @@ import Observation
 /// write so a dropped connection at finish never loses the session — the buffer
 /// survives app relaunch and is flushed when connectivity returns.
 ///
-/// Sessions whose remote save fails with a permanent (non-offline) error are
+/// Sessions that the server refuses are
 /// moved to a separately-persisted quarantine so one poisoned entry can't block
 /// the rest of the queue (BAK-214); they rejoin the queue on user-initiated retry.
 ///
