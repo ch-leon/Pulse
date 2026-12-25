@@ -13,12 +13,16 @@ final class MockHealthService: HealthService {
     var readError: Error?
     /// When set, `saveWorkout` throws it — drives the export "best-effort" path.
     var saveError: Error?
+    /// Runs after a workout is saved, before the caller hears about it.
+    var onSave: (() -> Void)?
+    /// When set, `deleteWorkout` throws it.
+    var deleteError: Error?
     /// Simulates the user's choice at the permission sheet: when false, a
     /// `.notDetermined` service resolves to `.denied` on request (i.e. a decline).
     var grantsOnRequest = true
 
     private(set) var didRequestAuthorization = false
-    private(set) var savedWorkouts: [(start: Date, end: Date)] = []
+    private(set) var savedWorkouts: [(id: UUID, start: Date, end: Date)] = []
     private(set) var savedWeights: [BodyweightSample] = []
 
     init(available: Bool = true,
@@ -70,9 +74,16 @@ final class MockHealthService: HealthService {
         return weights
     }
 
-    func saveWorkout(start: Date, end: Date) async throws {
+    func saveWorkout(start: Date, end: Date) async throws -> UUID? {
         if let saveError { throw saveError }
-        savedWorkouts.append((start, end))
+        savedWorkouts.append((UUID(), start, end))
+        onSave?()
+        return savedWorkouts.last?.id
+    }
+
+    func deleteWorkout(id: UUID) async throws {
+        if let deleteError { throw deleteError }
+        savedWorkouts.removeAll { $0.id == id }
     }
 
     func saveBodyweight(kg: Double, on date: Date) async throws {

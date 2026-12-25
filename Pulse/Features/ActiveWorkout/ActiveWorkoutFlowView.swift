@@ -70,7 +70,7 @@ struct ActiveWorkoutFlowView: View {
             if watchBridge == nil, !RepositoryContainer.useMock() {
                 watchBridge = WatchSyncBridge(
                     model: model,
-                    channel: WCSessionWorkoutSyncChannel(),
+                    channel: WCSessionWorkoutSyncChannel.shared,
                     soundOnRestEnd: { model.soundOnRestEnd })
             }
             liveActivity?.sync()

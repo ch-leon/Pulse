@@ -10,6 +10,9 @@ protocol WorkoutHealthSessionControlling: AnyObject {
     /// Fired on the main actor whenever a fresh heart-rate / calorie reading
     /// lands during a running session.
     var onMetrics: ((WorkoutHealthMetrics) -> Void)? { get set }
+    /// Fired with the whole list when a workout has been saved to Health, and with what
+    /// is already there when it is set, in case an earlier message was lost.
+    var onRecordings: ((WatchRecordings) -> Void)? { get set }
     /// Begin an `HKWorkoutSession` unless one is already starting or running
     /// (idempotent — `WatchSessionModel` calls this on every active snapshot).
     func startIfNeeded()
@@ -39,7 +42,12 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
     private var phase: Phase = .idle
     private var metrics = WorkoutHealthMetrics()
 
+    private var recordings = WatchRecordings.load() {
+        didSet { recordings.store(); onRecordings?(recordings) }
+    }
+
     var onMetrics: ((WorkoutHealthMetrics) -> Void)?
+    var onRecordings: ((WatchRecordings) -> Void)? { didSet { onRecordings?(recordings) } }
 
     func startIfNeeded() {
         guard phase == .idle, HKHealthStore.isHealthDataAvailable() else { return }
@@ -107,7 +115,10 @@ final class WatchHealthKitSessionController: NSObject, WorkoutHealthSessionContr
         session?.end()
         do {
             try await builder?.endCollection(at: Date())
-            _ = try await builder?.finishWorkout()
+            // Nil without an error can mean nothing was saved, so the phone keeps its copy.
+            if let workout = try await builder?.finishWorkout() {
+                recordings.saved(from: workout.startDate, to: workout.endDate)
+            }
         } catch {
             print("[PulseWatch] HealthKit workout save failed (ignored): \(error)")
         }

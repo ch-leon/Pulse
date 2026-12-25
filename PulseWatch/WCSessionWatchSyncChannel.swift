@@ -15,6 +15,9 @@ final class WCSessionWatchSyncChannel: NSObject, WorkoutSyncChannel, WCSessionDe
     /// Main-thread confined: `send(command:)` comes from the `@MainActor`
     /// model and the delegate callbacks hop to main before flushing.
     private var queue = WorkoutCommandQueue()
+    /// Main-thread confined. Kept until it has been handed over, because sending fails
+    /// before activation completes.
+    private var unsentRecordings: WatchRecordings?
 
     init(session: WCSession = .default) {
         self.session = session
@@ -32,6 +35,19 @@ final class WCSessionWatchSyncChannel: NSObject, WorkoutSyncChannel, WCSessionDe
             return
         }
         deliver(command)
+    }
+
+    func send(recordings: WatchRecordings) {
+        unsentRecordings = recordings
+        flushRecordings()
+    }
+
+    /// The latest list replaces any earlier one and arrives even if the phone is out of
+    /// range when it is sent.
+    private func flushRecordings() {
+        guard session.activationState == .activated, let recordings = unsentRecordings,
+              (try? session.updateApplicationContext(recordings.context)) != nil else { return }
+        unsentRecordings = nil
     }
 
     func onState(_ handler: @escaping (WorkoutSyncSnapshot) -> Void) {
@@ -67,10 +83,10 @@ final class WCSessionWatchSyncChannel: NSObject, WorkoutSyncChannel, WCSessionDe
     }
 
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
-        DispatchQueue.main.async { self.flushQueuedCommands() }
+        DispatchQueue.main.async { self.flushRecordings(); self.flushQueuedCommands() }
     }
 
     func sessionReachabilityDidChange(_ session: WCSession) {
-        DispatchQueue.main.async { self.flushQueuedCommands() }
+        DispatchQueue.main.async { self.flushRecordings(); self.flushQueuedCommands() }
     }
 }

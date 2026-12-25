@@ -157,15 +157,23 @@ final class HealthKitService: HealthService {
         #endif
     }
 
-    func saveWorkout(start: Date, end: Date) async throws {
+    func saveWorkout(start: Date, end: Date) async throws -> UUID? {
         #if canImport(HealthKit)
-        guard HKHealthStore.isHealthDataAvailable() else { return }
+        guard HKHealthStore.isHealthDataAvailable() else { return nil }
         let config = HKWorkoutConfiguration()
         config.activityType = .traditionalStrengthTraining
         let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
         try await builder.beginCollection(at: start)
         try await builder.endCollection(at: end)
-        _ = try await builder.finishWorkout()
+        return try await builder.finishWorkout()?.uuid
+        #else
+        return nil
+        #endif
+    }
+
+    func deleteWorkout(id: UUID) async throws {
+        #if canImport(HealthKit)
+        try await store.deleteObjects(of: .workoutType(), predicate: HKQuery.predicateForObject(with: id))
         #endif
     }
 

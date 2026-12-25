@@ -80,4 +80,10 @@ protocol WorkoutSyncChannel: AnyObject {
     func onState(_ handler: @escaping (WorkoutSyncSnapshot) -> Void)
     /// Register a handler for inbound commands (phone side).
     func onCommand(_ handler: @escaping (WorkoutCommand) -> Void)
+    /// Watch: tell the phone which workouts it has saved to Apple Health. Phone: no-op.
+    func send(recordings: WatchRecordings)
+}
+
+extension WorkoutSyncChannel {
+    func send(recordings: WatchRecordings) {}
 }

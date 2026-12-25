@@ -200,8 +200,13 @@ final class RepositoryContainer {
             health = HealthKitService()
             // Mirror finished sessions to Apple Health (best-effort, opt-in) before
             // the canonical save is buffered, so a successful save exports exactly once.
-            baseWriter = HealthExportingSessionWriter(
+            let exporter = HealthExportingSessionWriter(
                 wrapping: SupabaseSessionWriter(client: client, setupCache: setupCache), health: health)
+            baseWriter = exporter
+            // Made at launch, so a list the watch sent while Pulse was closed is read too.
+            WCSessionWorkoutSyncChannel.shared.onRecordings = {
+                Task { await exporter.removeCopiesTheWatchHas() }
+            }
         }
 
         pendingStore = store
