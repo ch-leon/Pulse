@@ -2,6 +2,12 @@
 
 Append-only log of merges and holds. Most recent first.
 
+## 2026-12-25 — MERGED — Keep unsaved workout edits (PR #154)
+
+[PR 154](https://github.com/ch-leon/Pulse/pull/154) closes #110. High risk, because it touches the data layer. Merged with Leon's approval after two reviews; the first reviewer held it twice, and both passed the fixes. Saving a routine still writes each of its workouts whole. [Verification](runs/20261225-editor-edits/verification.md) · [Deep review](runs/20261225-editor-edits/deep-review-report.md)
+
+**Revert:** `git revert 96caa074b2ff034154b0c526af9f22bd97adbd29`
+
 ## 2026-12-25 — MERGED — Fail a request without a login (PR #151)
 
 [PR 151](https://github.com/ch-leon/Pulse/pull/151) closes #140. High risk, because it changes how every database request is sent. Merged with Leon's approval after two independent reviews passed it. Some errors now take about 7 seconds to show for someone who is signed out. [Verification](runs/20261225-login-required/verification.md) · [Deep review](runs/20261225-login-required/deep-review-report.md)
