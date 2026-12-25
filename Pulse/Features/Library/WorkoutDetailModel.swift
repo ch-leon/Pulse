@@ -38,6 +38,8 @@ final class WorkoutDetailModel {
     /// was asked for. If they differ, that copy may be old.
     private var editorVisits = 0
     private var loadedVisits = 0
+    /// Loads can overlap, and only the newest one counts.
+    private var loads = 0
     /// Changes made in the settings sheet before the workout had loaded. The copy on its
     /// way may not have them yet.
     private var earlyChanges: [WorkoutSetting] = []
@@ -48,8 +50,12 @@ final class WorkoutDetailModel {
     func load() async {
         loadState = .loading
         let visits = editorVisits
+        loads += 1
+        let load = loads
         do {
-            guard var w = try await workoutRepo.fetchWorkout(id: workoutID) else {
+            let fetched = try await workoutRepo.fetchWorkout(id: workoutID)
+            guard load == loads else { return }
+            guard var w = fetched else {
                 workout = nil; rows = []; loadState = .error; return
             }
             earlyChanges.forEach { w.apply($0) }
@@ -59,6 +65,7 @@ final class WorkoutDetailModel {
             rows = w.exercises.map(Self.row)
             loadState = .loaded
         } catch {
+            guard load == loads else { return }
             workout = nil; rows = []; loadState = .error
         }
     }

@@ -508,6 +508,10 @@ final class WorkoutBuilderModelTests: XCTestCase {
         await m.load()
         XCTAssertEqual(m.loadState, .error)
         XCTAssertFalse(m.canSave)
+
+        m.addExercise(SampleData.exercises[0])   // from a sheet that was already open
+        await m.load()                           // Try again
+        XCTAssertEqual(m.loadState, .error)
     }
 
     /// "Try again" can still be waiting when coming back to the screen loads it again.

@@ -59,7 +59,11 @@ final class WorkoutBuilderModel {
             return
         }
         guard !hasUnsavedEdits else { return }
-        guard let w = fetched else { loadState = .error; return }   // deleted elsewhere
+        guard let w = fetched else {   // deleted elsewhere
+            stored = nil
+            loadState = .error
+            return
+        }
         // The rows keep their identity unless the exercises really changed.
         let isSame = loadState == .loaded && w.name == name && w.exercises == stored?.exercises
         stored = w

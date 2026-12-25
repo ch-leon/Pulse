@@ -96,6 +96,26 @@ final class WorkoutDetailModelTests: XCTestCase {
         XCTAssertTrue(model.canStart)
     }
 
+    // Closing the settings sheet can start a second load while the first is still running.
+    func testASlowReplyDoesNotReplaceANewerOne() async {
+        for editing in [false, true] {
+            let (model, repo) = paused(workout([legExtension(reps: [10])]))
+            repo.isPaused = true
+            let slow = Task { await model.load() }
+            while repo.waiting == nil { await Task.yield() }
+            let oldReply = repo.waiting
+            if editing { model.editorOpened() }
+            repo.isPaused = false
+            repo.workout.restSeconds = 150
+            await model.load()
+            repo.workout.restSeconds = 60   // what the slow one brings
+            oldReply?.resume()
+            await slow.value
+            XCTAssertEqual(model.workout?.restSeconds, 150)
+            XCTAssertTrue(model.canStart)
+        }
+    }
+
     // Opening the editor cancels a load that is still running, and the editor has its own
     // settings sheet.
     func testASettingChangedAgainInTheEditorWins() async {
