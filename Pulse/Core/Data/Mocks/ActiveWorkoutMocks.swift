@@ -136,7 +136,8 @@ actor MockHistoryRepository: HistoryRepository {
         for exercise in Array(groups.keys) { groups[exercise]?.removeAll { $0.id == session.id } }
         for (exerciseID, sets) in Dictionary(grouping: session.sets, by: \.exerciseID) {
             var history = try await recentSetGroups(exerciseID: exerciseID)
-            history.insert(HistoricSetGroup(id: session.id, date: session.startedAt, sets: sets), at: 0)
+            history.insert(HistoricSetGroup(id: session.id, date: session.startedAt, sets: sets,
+                                             workoutID: session.workoutID, workoutName: session.workoutName), at: 0)
             groups[exerciseID] = history
         }
     }
@@ -257,9 +258,9 @@ struct StalledHistoryRepository: HistoryRepository {
         return try await backing.recentSetGroups(exerciseID: exerciseID)
     }
 
-    func latestWorkingGroup(for setup: WorkoutSetup) async throws -> HistoricSetGroup? {
+    func workingGroups(for setup: WorkoutSetup) async throws -> [HistoricSetGroup] {
         try await Task.sleep(for: .seconds(3_600))
-        return nil
+        return []
     }
 }
 

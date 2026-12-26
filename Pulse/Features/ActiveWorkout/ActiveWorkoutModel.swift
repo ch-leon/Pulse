@@ -65,7 +65,6 @@ final class ActiveWorkoutModel {
     private var recordedMachineNames: [UUID: String] = [:]
     private var recordedExercises: [UUID: Exercise] = [:]
     private(set) var correctionRevision = 0
-    private var correctedSetIDs: Set<UUID> = []
 
     // machine tagging (BAK-311)
     /// Machines repository, when the host has one to give. nil (previews, most
@@ -133,13 +132,15 @@ final class ActiveWorkoutModel {
     /// fictitious weights leaked into real history via the watch log path (BAK-185).
     private var lastWorkingWeights: [WorkoutSetup: Double] = [:]
     private(set) var targetHistory: HistoricSetGroup?
+    /// Why `targetHistory` isn't a like-for-like comparison, when it isn't.
+    private(set) var targetHistoryNote: String?
     private(set) var historyUnavailable = false
     private(set) var targetLoaded = false
-    /// Last session per setup, fetched once per workout: earlier sessions don't
+    /// Recent sessions per setup, fetched once per workout: earlier sessions don't
     /// change while training, so later sets never wait for the network. A stored
-    /// nil means the setup has no history.
-    private var targetGroups: [WorkoutSetup: HistoricSetGroup?] = [:]
-    private var targetFetches: [WorkoutSetup: Task<HistoricSetGroup?, Error>] = [:]
+    /// empty array means the setup has no history.
+    private var targetGroups: [WorkoutSetup: [HistoricSetGroup]] = [:]
+    private var targetFetches: [WorkoutSetup: Task<[HistoricSetGroup], Error>] = [:]
     private var machineFetches: [Exercise.ID: Task<[Machine], Error>] = [:]
     /// How long a set with no weight to show waits for its history before it can be
     /// logged anyway. A later result still updates numbers the lifter hasn't edited.
@@ -162,8 +163,6 @@ final class ActiveWorkoutModel {
     // progression
     /// Shortened sessions prompt for rotation credit only for a workout in the configured cycle.
     var rotationWorkoutIDs: Set<UUID> = []
-    /// Default kg increment for v1 (single value; per-movement is an Open Question).
-    private let progressionIncrement: Double = 2.5
     /// Suggestion for the current step, loaded async from history. `nil` until
     /// loaded or when no suggestion applies (no history / non-working set).
     /// Lifecycle is owned by the model (BAK-229): every step change clears it
@@ -214,6 +213,7 @@ final class ActiveWorkoutModel {
         conventionOverrides = [:]
         machineError = nil
         targetHistory = nil
+        targetHistoryNote = nil
         targetLoaded = false
         historyUnavailable = false
         forgetTargets()
@@ -224,7 +224,6 @@ final class ActiveWorkoutModel {
         templateStepCount = steps.count
         recordedMachineNames = [:]
         recordedExercises = [:]
-        correctedSetIDs = []
         phase = .pre
         stepIdx = 0
         doneSteps = []
@@ -278,7 +277,6 @@ final class ActiveWorkoutModel {
         templateStepCount = snapshot.templateStepCount ?? steps.count
         recordedMachineNames = snapshot.recordedMachineNames ?? [:]
         recordedExercises = snapshot.recordedExercises ?? [:]
-        correctedSetIDs = snapshot.correctedSetIDs ?? []
         phase = snapshot.phase
         stepIdx = min(max(snapshot.stepIdx, 0), builtSteps.count - 1)
         doneSteps = snapshot.doneSteps
@@ -322,7 +320,7 @@ final class ActiveWorkoutModel {
                               machineSelections: machineSelections, conventionOverrides: conventionOverrides, finishingSession: pendingSession, ownerID: sessionScope?.owner, sessionID: sessionID, stepOrder: stepOrder,
                               templateStepCount: templateStepCount, recordedMachineNames: recordedMachineNames,
                               recordedExercises: recordedExercises,
-                              correctedSetIDs: correctedSetIDs, lastLoggedAt: lastLoggedAt)
+                              lastLoggedAt: lastLoggedAt)
     }
 
     /// Persist the running session after a state change. Guarded on `isActive` so
@@ -588,7 +586,6 @@ final class ActiveWorkoutModel {
         loggedSets[logged.key] = logged.value.applyingCorrection(corrected)
         recordedExercises[exercise.id] = exercise
         if let id = corrected.machineID { recordedMachineNames[id] = receiptMachineName(corrected) }
-        correctedSetIDs.insert(corrected.id)
         correctionRevision += 1
         reloadSuggestion()
         persist()
@@ -975,56 +972,31 @@ final class ActiveWorkoutModel {
 
     // MARK: - progression
 
-    /// Pick the prior `SessionSet` that best represents "last time" for a given
-    /// working-set slot: sort the working sets by their logged `order` and match
-    /// positionally, else fall back to the heaviest working set in the slice.
-    /// `history` must be a SINGLE prior session's sets (`lastSessionSets`) —
-    /// `order` only sorts meaningfully within one session, and the top-set
-    /// fallback on a multi-session slice would resurrect the historic max.
-    /// `logSet` stamps `order` with the performed ordinal across the whole
-    /// workout, so the stored value only means anything as a sort key — never
-    /// compare it against a per-exercise index (BAK-207). Returns the chosen
-    /// set in a single-element array shaped for `ProgressionInput`.
-    /// Pure + internal so it can be unit-tested without async/history.
-    func matchingLastSets(_ history: [SessionSet], setIndex: Int) -> [SessionSet] {
-        let working = history.filter { $0.type == .working }
-            .sorted { $0.order < $1.order }
-        guard !working.isEmpty else { return [] }
-        if working.indices.contains(setIndex) {
-            return [working[setIndex]]
+    /// Compute the suggestion for a step without touching state — pure given the
+    /// comparison workout's sets. `nil` for non-working sets or when there is no history.
+    /// `logSet` stamps `order` with the performed ordinal across the whole workout, so
+    /// it only means anything as a sort key — sets are matched by position (BAK-207).
+    func suggestion(forStep step: WorkoutStep, history: [SessionSet],
+                    daysSince: Int? = nil) -> ProgressionSuggestion? {
+        let planned = workout.exercises[step.exIdx].sets
+        let working = planned.indices.filter { planned[$0].type == .working }
+        guard let slot = working.firstIndex(of: step.setIdx) else { return nil }
+        let key = setup(for: step.exIdx)
+        var today: [Int: SessionSet] = [:]
+        for (index, set) in loggedSets where steps[index].exIdx == step.exIdx && key.matches(set) {
+            if let position = working.firstIndex(of: steps[index].setIdx) { today[position] = set }
         }
-        if let top = working.max(by: { $0.weight < $1.weight }) {
-            return [top]
-        }
-        return []
+        return suggestProgression(ProgressionInput(
+            targets: working.map { planned[$0] }, slot: slot,
+            last: history.filter { $0.type == .working }.sorted { $0.order < $1.order },
+            autoProgress: autoProgress, today: today, daysSince: daysSince,
+            machine: selectedMachine(for: step.exIdx), unit: units))
     }
 
-    /// Compute the suggestion for a step without touching state — pure given the
-    /// fetched history. Returns `nil` for non-working sets or when the engine
-    /// declines (no history).
-    func suggestion(forStep step: WorkoutStep, history: [SessionSet]) -> ProgressionSuggestion? {
-        let ex = workout.exercises[step.exIdx]
-        guard step.setIdx < ex.sets.count else { return nil }
-        let spec = ex.sets[step.setIdx]
-        guard spec.type == .working else { return nil }  // suggestions are working-set only
-        // Slot key = this set's position among the exercise's planned *working*
-        // sets, to line up with `matchingLastSets`' positional read (a warmup
-        // ahead of the working sets must not shift the slot — BAK-207).
-        let workingSlot = ex.sets[..<step.setIdx].filter { $0.type == .working }.count
-        let last = matchingLastSets(history, setIndex: workingSlot)
-        guard let suggestion = suggestProgression(ProgressionInput(target: spec,
-                                                   lastSets: last,
-                                                   increment: progressionIncrement,
-                                                   autoProgress: autoProgress,
-                                                   unit: units)) else { return nil }
-        guard let machine = selectedMachine(for: step.exIdx), !machine.stack.isEmpty,
-              let old = last.first else { return suggestion }
-        let increase = autoProgress && old.reps >= spec.reps
-        let weight = increase ? machine.adjacent(to: old.weight, increasing: true, fallback: progressionIncrement)
-                              : machine.selectable(old.weight)
-        let explanation = increase && weight > old.weight ? "Hit target · next stack setting"
-            : "Repeat the closest available stack setting"
-        return ProgressionSuggestion(weight: weight, reps: suggestion.reps, rationale: explanation)
+    /// Sets logged before this exercise today: how far into the workout it comes.
+    private func position(forExercise exIdx: Int) -> Int {
+        loggedSets.filter { steps[$0.key].exIdx == exIdx && $0.value.type == .working }
+            .map(\.value.order).min() ?? loggedSets.count
     }
 
     /// Fetch history for the step's exercise and cache the resulting suggestion.
@@ -1050,10 +1022,10 @@ final class ActiveWorkoutModel {
         if applyKnownTarget(forStepIndex: i) { return }
         let key = setup(for: step.exIdx)
         do {
-            let group = try await lastGroup(for: key)
+            let groups = try await workingGroups(for: key)
             guard generation == sessionGeneration, targetRevision == revision, i == stepIdx,
                   !Task.isCancelled, setup(for: step.exIdx) == key else { return }
-            apply(group, for: key, step: step)
+            apply(groups, for: key, step: step)
         } catch {
             guard generation == sessionGeneration, targetRevision == revision, !Task.isCancelled else { return }
             historyUnavailable = true
@@ -1068,41 +1040,35 @@ final class ActiveWorkoutModel {
         let step = steps[i]
         seedDefaultMachine(forSlot: step.exIdx)
         let key = setup(for: step.exIdx)
-        if let latest = performedSets.last(where: { key.matches($0) && $0.type == .working }),
-           correctedSetIDs.contains(latest.id), let next = suggestion(forStep: step, history: [latest]) {
-            targetLoaded = true
-            historyUnavailable = false
-            targetHistory = HistoricSetGroup(id: sessionID, date: startedAt, sets: [latest])
-            currentSuggestion = ProgressionSuggestion(weight: next.weight, reps: next.reps,
-                                                      rationale: "Based on your corrected set")
-            return true
-        }
-        guard let group = targetGroups[key] else { return false }
-        apply(group, for: key, step: step)
+        guard let groups = targetGroups[key] else { return false }
+        apply(groups, for: key, step: step)
         return true
     }
 
-    private func apply(_ group: HistoricSetGroup?, for key: WorkoutSetup, step: WorkoutStep) {
+    private func apply(_ groups: [HistoricSetGroup], for key: WorkoutSetup, step: WorkoutStep) {
+        let baseline = ProgressionBaseline.choose(from: groups, workoutID: workout.id,
+                                                  position: position(forExercise: step.exIdx), now: startedAt)
         targetLoaded = true
-        targetHistory = group
+        targetHistory = baseline?.group
+        targetHistoryNote = baseline?.note
         historyUnavailable = false
-        let last = group?.sets ?? []
+        let last = baseline?.group.sets ?? []
         lastWorkingWeights[key] = Self.topWorkingWeight(in: last)
-        currentSuggestion = suggestion(forStep: step, history: last)
+        currentSuggestion = suggestion(forStep: step, history: last, daysSince: baseline?.daysSinceTrained)
     }
 
-    /// The setup's last session, fetched at most once per workout. A set and the
+    /// The setup's recent sessions, fetched at most once per workout. A set and the
     /// prefetch asking at the same time share one request; failures are not kept.
-    private func lastGroup(for key: WorkoutSetup) async throws -> HistoricSetGroup? {
+    private func workingGroups(for key: WorkoutSetup) async throws -> [HistoricSetGroup] {
         if let known = targetGroups[key] { return known }
         let generation = sessionGeneration
         let revision = historyRevision
-        let fetch = targetFetches[key] ?? Task { try await historyRepo.latestWorkingGroup(for: key) }
+        let fetch = targetFetches[key] ?? Task { try await historyRepo.workingGroups(for: key) }
         targetFetches[key] = fetch
         let result = await fetch.result
         if generation == sessionGeneration, revision == historyRevision {
             targetFetches[key] = nil
-            if case .success(let group) = result { targetGroups.updateValue(group, forKey: key) }
+            if case .success(let groups) = result { targetGroups[key] = groups }
         }
         return try result.get()
     }
@@ -1134,7 +1100,7 @@ final class ActiveWorkoutModel {
                   !needsMachines(forExercise: exIdx) else { return }
         }
         seedDefaultMachine(forSlot: exIdx)
-        _ = try? await lastGroup(for: setup(for: exIdx))
+        _ = try? await workingGroups(for: setup(for: exIdx))
     }
 
     /// Machines decide which history applies, so a slot can't be resolved until
@@ -1153,6 +1119,7 @@ final class ActiveWorkoutModel {
         targetRevision += 1
         watchTargetID = UUID()
         targetHistory = nil
+        targetHistoryNote = nil
         targetLoaded = false
         historyUnavailable = false
         currentSuggestion = nil

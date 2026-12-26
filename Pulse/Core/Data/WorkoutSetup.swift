@@ -7,6 +7,9 @@ struct WorkoutSetup: Equatable, Hashable {
     let machineID: Machine.ID?
     let convention: LoadConvention
 
+    /// Sessions fetched per setup: twice a week for the weeks a suggestion looks back.
+    static let historyLimit = 8
+
     var cacheKey: String {
         "target.\(exerciseID.uuidString).\(variationID?.uuidString ?? "base").\(machineID?.uuidString ?? "none").\(convention.rawValue)"
     }
@@ -16,15 +19,18 @@ struct WorkoutSetup: Equatable, Hashable {
         set.machineID == machineID && (set.loadConvention ?? .total) == convention
     }
 
-    func latest(in groups: [HistoricSetGroup]) -> HistoricSetGroup? {
-        for group in groups.sorted(by: {
+    func latest(in groups: [HistoricSetGroup]) -> HistoricSetGroup? { matching(in: groups).first }
+
+    /// Each session's working sets on this setup, newest session first.
+    func matching(in groups: [HistoricSetGroup]) -> [HistoricSetGroup] {
+        groups.sorted {
             $0.date == $1.date ? $0.id.uuidString > $1.id.uuidString : $0.date > $1.date
-        }) {
-            let sets = group.sets.filter { matches($0) && $0.type == .working }
+        }.compactMap { group in
+            var result = group
+            result.sets = group.sets.filter { matches($0) && $0.type == .working }
                 .sorted { $0.order == $1.order ? $0.id.uuidString < $1.id.uuidString : $0.order < $1.order }
-            if !sets.isEmpty { return HistoricSetGroup(id: group.id, date: group.date, sets: sets) }
+            return result.sets.isEmpty ? nil : result
         }
-        return nil
     }
 }
 

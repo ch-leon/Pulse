@@ -3,68 +3,140 @@ import XCTest
 
 final class ProgressionSuggestionTests: XCTestCase {
 
-    private func target(reps: Int) -> SetSpec { SetSpec(reps: reps, rir: 2, type: .working) }
-    private func set(_ reps: Int, _ weight: Double) -> SessionSet {
-        SessionSet(exerciseID: UUID(), order: 0, reps: reps, weight: weight, type: .working)
+    /// Planned working sets, all leaving 2 reps in reserve.
+    private func plan(_ reps: Int...) -> [SetSpec] {
+        reps.map { SetSpec(reps: $0, rir: 2, type: .working) }
+    }
+    private func did(_ weight: Double, _ reps: Int, rir: Int? = nil) -> SessionSet {
+        SessionSet(exerciseID: UUID(), order: 0, reps: reps, weight: weight, type: .working, rir: rir)
+    }
+    /// The suggestion for every planned set.
+    private func suggest(_ targets: [SetSpec], after last: [SessionSet], autoProgress: Bool = true,
+                         today: [Int: SessionSet] = [:], daysSince: Int? = 4,
+                         stack: [Double]? = nil, unit: Units = .kg) -> [ProgressionSuggestion] {
+        let machine = stack.map { Machine(exerciseID: UUID(), name: "Machine", loadsKg: $0) }
+        return targets.indices.compactMap {
+            suggestProgression(ProgressionInput(targets: targets, slot: $0, last: last, autoProgress: autoProgress,
+                                                today: today, daysSince: daysSince, machine: machine, unit: unit))
+        }
+    }
+    private func check(_ suggestions: [ProgressionSuggestion], _ weights: [Double], _ reps: [Int],
+                       _ rationale: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(suggestions.count, weights.count, file: file, line: line)
+        for (suggestion, weight) in zip(suggestions, weights) {
+            XCTAssertEqual(suggestion.weight, weight, accuracy: 0.001, file: file, line: line)
+        }
+        XCTAssertEqual(suggestions.map(\.reps), reps, file: file, line: line)
+        XCTAssertEqual(suggestions.last?.rationale, rationale, file: file, line: line)
     }
 
-    // Spec AC1 — no history → nil.
     func testNoHistoryReturnsNil() {
-        let input = ProgressionInput(target: target(reps: 8), lastSets: [],
-                                     increment: 2.5, autoProgress: true)
-        XCTAssertNil(suggestProgression(input))
+        XCTAssertTrue(suggest(plan(8, 8), after: []).isEmpty)
     }
 
-    // Spec AC2 — hit target last time, autoProgress on → weight + increment, reps == target.
-    func testHitTargetAddsIncrement() throws {
-        let input = ProgressionInput(target: target(reps: 8),
-                                     lastSets: [set(8, 60)],
-                                     increment: 2.5, autoProgress: true)
-        let s = try XCTUnwrap(suggestProgression(input))
-        XCTAssertEqual(s.weight, 62.5, accuracy: 0.001)
-        XCTAssertEqual(s.reps, 8)
-        XCTAssertEqual(s.rationale, "Hit all reps last time → +2.5 kg")
+    // MARK: going up
+
+    func testEverySetOnTargetAddsOneStepToEverySet() {
+        check(suggest(plan(12, 12), after: [did(60, 12), did(60, 13)]),
+              [62.5, 62.5], [12, 12], "Hit all reps last time → +2.5 kg")
     }
 
-    // Beating target (more reps than planned) also progresses.
-    func testBeatTargetAddsIncrement() throws {
-        let input = ProgressionInput(target: target(reps: 8),
-                                     lastSets: [set(10, 60)],
-                                     increment: 2.5, autoProgress: true)
-        let s = try XCTUnwrap(suggestProgression(input))
-        XCTAssertEqual(s.weight, 62.5, accuracy: 0.001)
-        XCTAssertEqual(s.reps, 8)
+    func testPoundsStepByAWholePlateJump() {
+        let last = 135 * Units.kilogramsPerPound, next = 140 * Units.kilogramsPerPound
+        check(suggest(plan(8), after: [did(last, 8)], unit: .lb), [next], [8], "Hit all reps last time → +5 lb")
     }
 
-    // Spec AC3 — missed target last time → same weight, reps == target.
-    func testMissedTargetHoldsWeight() throws {
-        let input = ProgressionInput(target: target(reps: 8),
-                                     lastSets: [set(6, 60)],
-                                     increment: 2.5, autoProgress: true)
-        let s = try XCTUnwrap(suggestProgression(input))
-        XCTAssertEqual(s.weight, 60, accuracy: 0.001)
-        XCTAssertEqual(s.reps, 8)
-        XCTAssertEqual(s.rationale, "Missed target last time → hold weight")
+    func testAMachineUsesItsNextSetting() {
+        check(suggest(plan(15, 15), after: [did(45, 15), did(45, 15)], stack: [38, 45, 49, 56]),
+              [49, 49], [15, 15], "Hit all reps last time → next setting")
     }
 
-    // Spec AC4 — autoProgress off → repeat last weight × last reps.
-    func testAutoProgressOffRepeatsLast() throws {
-        let input = ProgressionInput(target: target(reps: 8),
-                                     lastSets: [set(6, 60)],
-                                     increment: 2.5, autoProgress: false)
-        let s = try XCTUnwrap(suggestProgression(input))
-        XCTAssertEqual(s.weight, 60, accuracy: 0.001)
-        XCTAssertEqual(s.reps, 6)
-        XCTAssertEqual(s.rationale, "Repeat last session")
+    func testTheHeaviestSettingAddsRepsInstead() {
+        check(suggest(plan(15, 15), after: [did(56, 15), did(56, 16)], stack: [49, 56]),
+              [56, 56], [16, 17], "Heaviest setting → one more rep")
     }
 
-    // Spec AC5 — increment is configurable (5.0 → +5.0).
-    func testIncrementIsConfigurable() throws {
-        let input = ProgressionInput(target: target(reps: 8),
-                                     lastSets: [set(8, 60)],
-                                     increment: 5.0, autoProgress: true)
-        let s = try XCTUnwrap(suggestProgression(input))
-        XCTAssertEqual(s.weight, 65, accuracy: 0.001)
-        XCTAssertEqual(s.rationale, "Hit all reps last time → +5 kg")
+    func testAPyramidMovesEachSetUpFromItsOwnWeight() {
+        check(suggest(plan(12, 10, 8), after: [did(60, 12), did(70, 10), did(80, 8)]),
+              [62.5, 72.5, 82.5], [12, 10, 8], "Hit all reps last time → +2.5 kg")
+    }
+
+    func testWorkingUpToATopSetKeepsEachSetsOwnWeight() {
+        check(suggest(plan(8, 8, 8), after: [did(50, 8), did(60, 8), did(70, 8)]),
+              [52.5, 62.5, 72.5], [8, 8, 8], "Hit all reps last time → +2.5 kg")
+    }
+
+    // MARK: holding
+
+    func testOneShortSetHoldsEverySetAndAimsForOneMoreRep() {
+        check(suggest(plan(12, 12), after: [did(60, 12), did(60, 10)]),
+              [60, 60], [12, 11], "1 set short last time → same weight")
+    }
+
+    func testASetDoneLighterCountsAsShort() {
+        check(suggest(plan(12, 12), after: [did(60, 12), did(55, 12)]),
+              [60, 60], [12, 12], "1 set short last time → same weight")
+    }
+
+    func testEffortTwoOrMoreHarderThanPlannedHolds() {
+        check(suggest(plan(12, 12), after: [did(60, 12, rir: 1), did(60, 12, rir: 0)]),
+              [60, 60], [12, 12], "Harder than planned last time → same weight")
+    }
+
+    func testEffortOneHarderThanPlannedStillGoesUp() {
+        check(suggest(plan(12, 12), after: [did(60, 12, rir: 2), did(60, 12, rir: 1)]),
+              [62.5, 62.5], [12, 12], "Hit all reps last time → +2.5 kg")
+    }
+
+    func testEasyRepsShortOfTheTargetDoNotGoUp() {
+        check(suggest(plan(12, 12), after: [did(60, 10, rir: 4), did(60, 10, rir: 4)]),
+              [60, 60], [11, 11], "2 sets short last time → same weight")
+    }
+
+    // MARK: skipped sets
+
+    func testASkippedThirdSetIsNotAMiss() {
+        check(suggest(plan(12, 12, 12), after: [did(60, 12), did(60, 12)]),
+              [62.5, 62.5, 62.5], [12, 12, 12], "Hit all reps last time → +2.5 kg")
+    }
+
+    func testOneSetOutOfSeveralIsNotEnoughToGoUp() {
+        check(suggest(plan(12, 12), after: [did(60, 12)]),
+              [60, 60], [12, 12], "Only 1 set last time → same weight")
+    }
+
+    // MARK: bodyweight, breaks and the setting
+
+    func testBodyweightAddsRepsAndNeverWeight() {
+        check(suggest(plan(8, 8), after: [did(0, 8), did(0, 7)]),
+              [0, 0], [9, 8], "Bodyweight → one more rep")
+    }
+
+    func testALongBreakRepeatsTheLastWeight() {
+        check(suggest(plan(12, 12), after: [did(60, 12), did(60, 12)], daysSince: 21),
+              [60, 60], [12, 12], "3 weeks since last time → same weight")
+        check(suggest(plan(12, 12), after: [did(60, 12), did(60, 12)], daysSince: 20),
+              [62.5, 62.5], [12, 12], "Hit all reps last time → +2.5 kg")
+    }
+
+    func testAutoProgressOffRepeatsEachSet() {
+        check(suggest(plan(8, 8), after: [did(60, 6), did(55, 9)], autoProgress: false),
+              [60, 55], [6, 9], "Repeat last session")
+    }
+
+    // MARK: following today
+
+    func testLaterSetsFollowAWeightChangedToday() {
+        let last = [did(60, 12), did(60, 12), did(60, 12)]
+        let changed = suggest(plan(12, 12, 12), after: last, today: [0: did(60, 11)])
+        check(changed, [62.5, 60, 60], [12, 11, 11], "Same weight as your last set")
+        // Back on the suggested weight, the plan applies again.
+        let back = suggest(plan(12, 12, 12), after: last, today: [0: did(60, 12), 1: did(62.5, 9)])
+        XCTAssertEqual(back[2].weight, 62.5, accuracy: 0.001)
+    }
+
+    func testAPyramidDoesNotFollowADifferentSetsWeight() {
+        let result = suggest(plan(12, 8), after: [did(60, 12), did(80, 8)], today: [0: did(50, 12)])
+        XCTAssertEqual(result[1].weight, 82.5, accuracy: 0.001)
     }
 }

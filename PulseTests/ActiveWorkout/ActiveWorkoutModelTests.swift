@@ -31,11 +31,11 @@ final class ActiveWorkoutModelTests: XCTestCase {
         let step = try XCTUnwrap(m.steps.first {
             workout.exercises[$0.exIdx].sets[$0.setIdx].type == .working
         })
-        let target = workout.exercises[step.exIdx].sets[step.setIdx]
         // `order` is a realistic global step index (what `logSet` writes), not a
         // per-exercise value — matching is positional (BAK-207).
-        let history = [SessionSet(exerciseID: UUID(), order: 9,
-                                  reps: target.reps, weight: 60, type: .working)]
+        let history = workout.exercises[step.exIdx].sets.filter { $0.type == .working }.enumerated().map {
+            SessionSet(exerciseID: UUID(), order: 9 + $0.offset, reps: $0.element.reps, weight: 60, type: .working)
+        }
 
         m.settings.autoProgressWeight = true
         let on = try XCTUnwrap(m.suggestion(forStep: step, history: history))
@@ -546,6 +546,8 @@ final class ActiveWorkoutModelTests: XCTestCase {
             [HistoricSetGroup(
                 id: UUID(), date: Date.now.addingTimeInterval(-2 * 86_400),
                 sets: [SessionSet(exerciseID: exerciseID, variationID: ActiveWorkoutSample.bench.variations.first?.id, order: 5, reps: 12, weight: 60,
+                                  type: .working),
+                       SessionSet(exerciseID: exerciseID, variationID: ActiveWorkoutSample.bench.variations.first?.id, order: 6, reps: 10, weight: 60,
                                   type: .working)]),
              HistoricSetGroup(
                 id: UUID(), date: Date.now.addingTimeInterval(-16 * 86_400),
@@ -557,7 +559,7 @@ final class ActiveWorkoutModelTests: XCTestCase {
     }
 
     // "Last time" is the most recent session ONLY: progression builds on the 60 kg
-    // the user actually lifted last session (12 reps ≥ target → 62.5), never on the
+    // the user actually lifted last session (12 then 10 reps, both on target → 62.5), never on the
     // heavier sets of an older session (100 kg + 2.5 was the old, broken read).
     func testSuggestionDerivesFromMostRecentSessionOnly() async throws {
         let m = ActiveWorkoutModel(
@@ -590,8 +592,9 @@ final class ActiveWorkoutModelTests: XCTestCase {
         XCTAssertEqual(lastSession.map(\.weight), [60])
         // Slot index 2 has no positional match in a one-set session → falls back
         // to that session's top set, not the 100 kg of the week before.
-        let matched = m.matchingLastSets(lastSession, setIndex: 2)
-        XCTAssertEqual(matched.map(\.weight), [60])
+        let thirdSet = try XCTUnwrap(m.steps.filter { $0.exIdx == 0 }.last)
+        let suggestion = try XCTUnwrap(m.suggestion(forStep: thirdSet, history: lastSession))
+        XCTAssertEqual(suggestion.weight, 60)
     }
 
     // Spec AC7 — no history → no suggestion → reps seed from the SetSpec; the weight
@@ -750,6 +753,62 @@ final class ActiveWorkoutModelTests: XCTestCase {
             XCTAssertEqual(s.weight, expected[slot], accuracy: 0.001,
                            "slot \(slot) must repeat its own prior weight, not the top set's")
         }
+    }
+
+    /// The bench three times: in another workout, late in this one, then early in this one.
+    private struct RotationHistoryRepository: HistoryRepository {
+        let workoutID: UUID
+        func recentSetGroups(exerciseID: Exercise.ID) async throws -> [HistoricSetGroup] {
+            func group(_ days: Double, _ weight: Double, order: Int, workout: UUID, _ name: String) -> HistoricSetGroup {
+                HistoricSetGroup(id: UUID(), date: .now.addingTimeInterval(-days * 86_400), sets: [12, 10, 8].enumerated().map {
+                    SessionSet(exerciseID: exerciseID, variationID: ActiveWorkoutSample.bench.variations.first?.id,
+                               order: order + $0.offset, reps: $0.element, weight: weight, type: .working)
+                }, workoutID: workout, workoutName: name)
+            }
+            return [group(2, 40, order: 1, workout: UUID(), "Upper B"),
+                    group(5, 50, order: 14, workout: workoutID, "Upper A"),
+                    group(9, 60, order: 1, workout: workoutID, "Upper A")]
+        }
+    }
+
+    func testSuggestionComparesWithTheSameWorkoutAtASimilarPoint() async throws {
+        let m = ActiveWorkoutModel(exerciseRepo: MockSwapAlternativesRepository(),
+                                   historyRepo: RotationHistoryRepository(workoutID: ActiveWorkoutSample.workout.id),
+                                   sessionWriter: MockSessionWriter())
+        m.startWorkout(ActiveWorkoutSample.workout); m.beginSets()
+        m.skipSet()
+        await m.awaitSuggestion()
+        XCTAssertEqual(try XCTUnwrap(m.currentSuggestion).weight, 62.5, accuracy: 0.001)
+        XCTAssertEqual(m.targetHistory?.sets.first?.weight, 60)
+        XCTAssertNil(m.targetHistoryNote)
+    }
+
+    func testAnotherWorkoutIsUsedAndNamedWhenThisOneHasNoHistory() async throws {
+        let m = ActiveWorkoutModel(exerciseRepo: MockSwapAlternativesRepository(),
+                                   historyRepo: RotationHistoryRepository(workoutID: UUID()),
+                                   sessionWriter: MockSessionWriter())
+        m.startWorkout(ActiveWorkoutSample.workout); m.beginSets()
+        m.skipSet()
+        await m.awaitSuggestion()
+        XCTAssertEqual(try XCTUnwrap(m.currentSuggestion).weight, 42.5, accuracy: 0.001)
+        XCTAssertEqual(m.targetHistoryNote, "From Upper B")
+    }
+
+    // Changing the weight on one set carries on to the next, including after the
+    // first set is corrected.
+    func testNextSetFollowsAWeightChangedToday() async throws {
+        let sets = Array(repeating: SetSpec(reps: 8, rir: 2, type: .working), count: 2)
+        let m = ActiveWorkoutModel(exerciseRepo: MockSwapAlternativesRepository(),
+                                   historyRepo: MetTargetHistoryRepository(variationID: nil),
+                                   sessionWriter: MockSessionWriter())
+        m.startWorkout(plannedWorkout(sets)); m.beginSets()
+        await m.awaitSuggestion()
+        XCTAssertEqual(m.seedWeight, 62.5, accuracy: 0.001)
+        m.logSet(reps: 7, weight: 57.5)
+        m.afterRest()
+        await m.awaitSuggestion()
+        XCTAssertEqual(m.seedWeight, 57.5, accuracy: 0.001)
+        XCTAssertEqual(m.seedReps, 7)
     }
 
     // Warmup sets get no suggestion even with history.
