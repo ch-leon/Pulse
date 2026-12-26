@@ -98,13 +98,14 @@ final class RotationOutcomeTests: XCTestCase {
         }
     }
 
-    func testEmptySessionCannotCountAndFullSessionDoesCount() async {
+    func testEmptySessionIsNotSavedAndFullSessionCounts() async {
         let writer = MockSessionWriter()
         let empty = start(writer)
         empty.skipSet()
         empty.skipSet()
         await empty.finishAndSave(countShortenedSession: true)
-        XCTAssertEqual(writer.saved.last?.countsTowardRotation, false)
+        XCTAssertEqual(writer.attempts, 0)
+        XCTAssertFalse(empty.isActive)
         let full = start(writer)
         full.logSet(reps: 8, weight: 5)
         full.afterRest()

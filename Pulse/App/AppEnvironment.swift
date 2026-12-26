@@ -237,6 +237,9 @@ final class RepositoryContainer {
     /// quarantined sessions, unlike the automatic flushes (BAK-214).
     func retryPendingSync() async { await bufferedWriter.retryQuarantined() }
 
+    /// Runs `action` with each finished workout once the server has it.
+    func onSessionSynced(_ action: @escaping (WorkoutSession) -> Void) { bufferedWriter.onSynced = action }
+
     /// The most recent hard flush failure, for the banner's failed state (BAK-214).
     var lastFlushError: String? { bufferedWriter.lastFlushError }
 
