@@ -136,15 +136,15 @@ private struct ProgressionRule {
 
     // MARK: today
 
-    /// The lifter chose another weight for the previous set, so carry it on to sets
-    /// that would have used the same one.
+    /// The lifter chose another weight for the previous set, so carry it on. When this
+    /// set was due to step up anyway (50, then 60), only a change bigger than that step
+    /// counts, so starting a little lighter doesn't stop the lifter working up.
     private func followingToday(_ planned: ProgressionSuggestion) -> ProgressionSuggestion? {
         let goal = input.targets[input.slot].reps
         guard let previous = input.today.keys.filter({ $0 < input.slot }).max(),
               let set = input.today[previous], set.reps > 0, isAlike(previous, input.slot),
               let expected = fromLastTime(slot: previous)?.weight else { return nil }
-        guard abs(expected - planned.weight) < Self.tolerance,
-              abs(set.weight - expected) >= Self.tolerance else { return nil }
+        guard abs(set.weight - expected) > abs(planned.weight - expected) + Self.tolerance else { return nil }
         return ProgressionSuggestion(weight: selectable(set.weight), reps: min(goal, set.reps),
                                      rationale: "Same weight as your last set")
     }

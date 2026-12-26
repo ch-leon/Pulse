@@ -31,7 +31,8 @@ It applies to an exercise's working sets together. It stays a suggestion: the li
 - Sets are planned alike when they have the same reps and the same planned weight, if any.
 - Pyramids, sets that work up in weight, and back-off sets with planned weights keep their own weight.
 - A set with nothing like it last time gets no suggestion.
-- Changing the weight on a set carries on to later sets planned alike.
+- Changing the weight on a set carries on to later sets planned alike. When the next set
+  was due to step up anyway (50, then 60), only a change bigger than that step carries on.
 - An exercise that appears twice in a workout is compared place by place.
 - With "Auto-progress weight" off, each set repeats last time, as before.
 

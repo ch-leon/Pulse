@@ -146,6 +146,17 @@ final class ProgressionSuggestionTests: XCTestCase {
         XCTAssertEqual(back[2].weight, 62.5, accuracy: 0.001)
     }
 
+    func testABigChangeIsFollowedWhenWorkingUp() {
+        let last = [did(50, 8), did(60, 8), did(70, 6)]
+        let light = suggest(plan(8, 8, 8), after: last, today: [0: did(30, 8)])
+        XCTAssertEqual(light[1].weight, 30, accuracy: 0.001)
+        let heavy = suggest(plan(8, 8, 8), after: last, today: [0: did(65, 8)])
+        XCTAssertEqual(heavy[1].weight, 65, accuracy: 0.001)
+        // Starting a little lighter still works up to last time's next weight.
+        let near = suggest(plan(8, 8, 8), after: last, today: [0: did(47.5, 8)])
+        XCTAssertEqual(near[1].weight, 60, accuracy: 0.001)
+    }
+
     func testAFailedAttemptIsNotFollowed() {
         let result = suggest(plan(8, 8), after: [did(60, 8), did(60, 8)], today: [0: did(80, 0)])
         XCTAssertEqual(result[1].weight, 62.5, accuracy: 0.001)
