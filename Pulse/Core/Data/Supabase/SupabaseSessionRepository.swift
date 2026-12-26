@@ -86,18 +86,13 @@ struct SupabaseSessionRepository: SessionRepository {
 
     /// Filter the embedded sets before limiting sessions. A rarely used backup
     /// can have a valid baseline older than the exercise history sheet's window.
-    func latestWorkingGroup(for setup: WorkoutSetup) async throws -> HistoricSetGroup? {
-        if let setupCache {
-            // Cache the dated evidence; an empty array is a verified first use.
-            let groups: [HistoricSetGroup] = try await setupCache.read(setup.cacheKey) {
-                try await fetchLatestWorkingGroup(for: setup).map { [$0] } ?? []
-            }
-            return groups.first
-        }
-        return try await fetchLatestWorkingGroup(for: setup)
+    func workingGroups(for setup: WorkoutSetup) async throws -> [HistoricSetGroup] {
+        guard let setupCache else { return try await fetchWorkingGroups(for: setup) }
+        // Cache the dated evidence; an empty array is a verified first use.
+        return try await setupCache.read(setup.cacheKey) { try await fetchWorkingGroups(for: setup) }
     }
 
-    private func fetchLatestWorkingGroup(for setup: WorkoutSetup) async throws -> HistoricSetGroup? {
+    private func fetchWorkingGroups(for setup: WorkoutSetup) async throws -> [HistoricSetGroup] {
         var query = client.from("sessions").select("*,session_sets!inner(*)")
             .not("ended_at", operator: .is, value: AnyJSON.null)
             .eq("session_sets.exercise_id", value: setup.exerciseID.uuidString)
@@ -108,9 +103,10 @@ struct SupabaseSessionRepository: SessionRepository {
         if let id = setup.machineID { query = query.eq("session_sets.machine_id", value: id.uuidString) }
         else { query = query.is("session_sets.machine_id", value: nil) }
         let rows: [SessionReadRow] = try await query.order("started_at", ascending: false)
-            .order("id", ascending: false).limit(1).execute().value
-        return rows.first.map {
-            HistoricSetGroup(id: $0.id, date: $0.startedAt, sets: $0.toModel().sets)
+            .order("id", ascending: false).limit(WorkoutSetup.historyLimit).execute().value
+        return rows.map {
+            HistoricSetGroup(id: $0.id, date: $0.startedAt, sets: $0.toModel().sets,
+                             workoutID: $0.workoutId, workoutName: $0.workoutName)
         }
     }
 

@@ -270,7 +270,8 @@ struct ActiveSetView: View {
                     .pulseStyle(.monoLabel).foregroundStyle(theme.onAccent)
                     .accessibilityIdentifier("active.loadConvention")
                 if let group = model.targetHistory {
-                    Text("\(SessionDateLabel.row(group.date)) · \(group.sets.map { "\(WeightFormat.weight($0.weight, unit: units)) × \($0.reps)" }.joined(separator: " · "))")
+                    Text(([SessionDateLabel.row(group.date), model.targetHistoryNote].compactMap { $0 }
+                          + group.sets.map(evidence)).joined(separator: " · "))
                         .pulseStyle(.caption).foregroundStyle(theme.onAccent)
                         .accessibilityIdentifier("active.targetHistory")
                 } else if model.historyUnavailable {
@@ -292,6 +293,11 @@ struct ActiveSetView: View {
         }
         .padding(.init(top: 16, leading: 18, bottom: 20, trailing: 18))
         .background(theme.accent, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    /// One earlier set behind the suggestion: "60 kg × 12 (RIR 2)".
+    private func evidence(_ set: SessionSet) -> String {
+        "\(WeightFormat.weight(set.weight, unit: units)) × \(set.reps)" + (set.rir.map { " (RIR \($0))" } ?? "")
     }
 
     private var repSchedule: some View {

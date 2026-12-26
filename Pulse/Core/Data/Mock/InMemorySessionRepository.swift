@@ -60,10 +60,11 @@ struct InMemorySessionRepository: SessionRepository {
             .sorted { $0.startedAt > $1.startedAt }
             .prefix(limit).map { $0 }
     }
-    func latestWorkingGroup(for setup: WorkoutSetup) async throws -> HistoricSetGroup? {
+    func workingGroups(for setup: WorkoutSetup) async throws -> [HistoricSetGroup] {
         try await store.gate()
-        return setup.latest(in: store.sessions.filter { $0.endedAt != nil }.map {
-            HistoricSetGroup(id: $0.id, date: $0.startedAt, sets: $0.sets)
+        return setup.matching(in: store.sessions.filter { $0.endedAt != nil }.map {
+            HistoricSetGroup(id: $0.id, date: $0.startedAt, sets: $0.sets,
+                             workoutID: $0.workoutID, workoutName: $0.workoutName)
         })
     }
 

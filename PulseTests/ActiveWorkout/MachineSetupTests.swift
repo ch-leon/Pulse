@@ -20,7 +20,7 @@ final class MachineSetupTests: XCTestCase {
 
     func testDumbbellSlotUsesUntaggedDumbbellHistoryAndLogsWithoutMachine() async {
         let fixture = inclineSetup()
-        let day = Date(timeIntervalSince1970: 1000)
+        let day = Date.now.addingTimeInterval(-3 * 86_400)
         fixture.store.sessions = [WorkoutSession(workoutID: nil, startedAt: day, endedAt: day, sets: [
             SessionSet(exerciseID: fixture.exercise.id, variationID: fixture.dumbbells.id, order: 0,
                        reps: 8, weight: 55, type: .working, machineID: fixture.machine.id),
@@ -242,7 +242,7 @@ final class MachineSetupTests: XCTestCase {
                              loadsKg: [11, 19, 31], convention: .perLeg)
         store.machines = [usual, backup]
         try await machines.prefer(usual.id, for: leg.id)
-        let day = Date(timeIntervalSince1970: 1_000)
+        let day = Date.now.addingTimeInterval(-3 * 86_400)
         let untagged = SessionSet(exerciseID: leg.id, variationID: variation, order: 1,
                                   reps: 12, weight: 15, type: .working)
         store.sessions = [WorkoutSession(workoutID: nil, startedAt: day, endedAt: day, sets: [
@@ -252,7 +252,9 @@ final class MachineSetupTests: XCTestCase {
             SessionSet(exerciseID: leg.id, variationID: variation, order: 2,
                        reps: 12, weight: 99, type: .working, machineID: backup.id, loadConvention: .total),
             SessionSet(exerciseID: leg.id, variationID: nil, order: 3,
-                       reps: 12, weight: 85, type: .working, machineID: backup.id, loadConvention: .perLeg)
+                       reps: 12, weight: 85, type: .working, machineID: backup.id, loadConvention: .perLeg),
+            SessionSet(exerciseID: leg.id, variationID: variation, order: 4,
+                       reps: 12, weight: 19, type: .working, machineID: backup.id, loadConvention: .perLeg)
         ])]
         let workout = Workout(name: "Legs", order: 0, exercises: [WorkoutExercise(
             exercise: leg, variationID: variation, sets: Array(repeating:
@@ -270,7 +272,7 @@ final class MachineSetupTests: XCTestCase {
         await model.awaitSuggestion()
         XCTAssertEqual(model.seedWeight, 31)
         XCTAssertEqual(model.targetHistory?.date, day)
-        XCTAssertEqual(model.targetHistory?.sets.map(\.weight), [19])
+        XCTAssertEqual(model.targetHistory?.sets.map(\.weight), [19, 19])
         model.logSet(reps: 10, weight: 31)
         model.afterRest()
         let third = await model.addMachine(named: "Third", forExercise: 0)

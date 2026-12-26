@@ -22,10 +22,10 @@ final class PendingWorkoutHistoryTests: XCTestCase {
                              type: .working, machineID: backup)
         let lower = WorkoutSession(workoutID: UUID(), workoutName: "Lower A", startedAt: .now, endedAt: .now, sets: [set])
         store.enqueue(lower)
-        let group = try await history.latestWorkingGroup(for: setup)
-        XCTAssertEqual(group?.sets.first?.weight, 42)
-        let offlineWeight = try await pending.latestWorkingGroup(for: setup) { throw URLError(.notConnectedToInternet) }
-        XCTAssertEqual(offlineWeight?.sets.first?.weight, 42)
+        let group = try await history.workingGroups(for: setup)
+        XCTAssertEqual(group.first?.sets.first?.weight, 42)
+        let offlineWeight = try await pending.workingGroups(for: setup) { throw URLError(.notConnectedToInternet) }
+        XCTAssertEqual(offlineWeight.first?.sets.first?.weight, 42)
         let last = try await pending.lastPosition(exercise: exercise, pair: pair) { throw URLError(.notConnectedToInternet) }
         XCTAssertEqual(last?.workoutName, "Lower A")
         XCTAssertEqual(last.flatMap { pair.other(than: $0.variationId) }, seated)
@@ -36,9 +36,9 @@ final class PendingWorkoutHistoryTests: XCTestCase {
         corrected.sets[0].variationID = UUID()
         corrected.sets[0].machineID = UUID()
         mock.sessions = [corrected]
-        let correctedGroup = try await history.latestWorkingGroup(for: setup)
+        let correctedGroup = try await history.workingGroups(for: setup)
         let correctedPosition = try await pending.lastPosition(exercise: exercise, pair: pair) { nil }
-        XCTAssertNil(correctedGroup)
+        XCTAssertTrue(correctedGroup.isEmpty)
         XCTAssertNil(correctedPosition)
     }
 }
