@@ -264,8 +264,8 @@ final class WorkoutBuilderModel {
             _ = try await workoutRepo.saveWorkout(makeDraft())
             saveState = .saved
         } catch {
-            // Surface the underlying reason (no program to attach to, auth/network,
-            // a foreign-key violation, …) instead of an opaque failure.
+            // Surface the underlying reason (auth/network, a foreign-key violation, …)
+            // instead of an opaque failure.
             saveState = .error("Couldn't save workout — \(error.localizedDescription)")
         }
     }

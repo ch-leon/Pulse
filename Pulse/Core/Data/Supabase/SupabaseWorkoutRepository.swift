@@ -3,7 +3,8 @@ import Supabase
 
 /// Workouts (routines). Reads hydrate the full exercise/set graph. A workout must
 /// belong to a program (FK), so `saveWorkout` attaches a new one to the user's
-/// active program (falling back to their first program), mirroring the mock.
+/// active program (falling back to their first program, or a new one if they have
+/// none), mirroring the mock.
 struct SupabaseWorkoutRepository: WorkoutRepository {
     let client: SupabaseClient
 
@@ -50,8 +51,7 @@ struct SupabaseWorkoutRepository: WorkoutRepository {
         let updated: [IDRow] = try await client.from("workouts")
             .update(row).eq("id", value: workout.id.uuidString).select("id").execute().value
         if updated.isEmpty {
-            guard let programID = try await targetProgramID() else { throw RepositoryError.notFound }
-            row.programId = programID
+            row.programId = try await targetProgramID()
             try await client.from("workouts").insert(row).execute()
         }
         // Replace only the children: delete this workout's exercises (cascades
@@ -74,11 +74,19 @@ struct SupabaseWorkoutRepository: WorkoutRepository {
     }
 
     /// The active program's id, or the user's first program — where a standalone
-    /// saved workout is parented (the schema requires a program_id).
-    private func targetProgramID() async throws -> Program.ID? {
+    /// saved workout is parented (the schema requires a program_id). A new account has
+    /// neither, so it gets a program here.
+    private func targetProgramID() async throws -> Program.ID {
         let rows: [ProgramIDRow] = try await client
             .from("programs").select("id,is_active").order("created_at")
             .execute().value
-        return (rows.first { $0.isActive } ?? rows.first)?.id
+        if let program = rows.first(where: \.isActive) ?? rows.first { return program.id }
+        // Uses the person's own id, so two devices doing this at once still make one program.
+        let userID = try await client.auth.session.user.id
+        let starter = Program.starter(id: userID)
+        try await client.from("programs").upsert(ProgramWriteRow(
+            id: starter.id, userId: userID, name: starter.name, weeks: starter.weeks,
+            isActive: starter.isActive), onConflict: "id", ignoreDuplicates: true).execute()
+        return starter.id
     }
 }

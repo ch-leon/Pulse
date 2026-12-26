@@ -24,8 +24,9 @@ struct InMemoryWorkoutRepository: WorkoutRepository {
             stored.exercises = workout.exercises
             store.programs[pi].workouts[wi] = stored
             return stored
-        } else if let pi = store.programs.firstIndex(where: { $0.isActive }) ?? store.programs.indices.first {
-            store.programs[pi].workouts.append(workout)
+        } else {
+            if store.programs.isEmpty { store.programs.append(.starter()) }
+            store.programs[store.programs.firstIndex { $0.isActive } ?? 0].workouts.append(workout)
         }
         return workout
     }
