@@ -67,6 +67,12 @@ struct SummaryView: View {
                     .accessibilityIdentifier("summary.resume")
             }
 
+            if model.loggedSets.isEmpty && model.saveState == .idle {
+                Text("No sets logged, so there’s nothing to save.")
+                    .pulseStyle(.sub).foregroundStyle(theme.inkSoft)
+                    .accessibilityIdentifier("summary.nothingToSave")
+            }
+
             // BAK-31: a failed save is visible and retryable — never silently dropped.
             if case .failed(let message) = model.saveState {
                 HStack(alignment: .top, spacing: 8) {
@@ -104,6 +110,13 @@ struct SummaryView: View {
                     .frame(maxWidth: .infinity)
                     .disabled(model.saveState == .saving)
                     .accessibilityIdentifier("summary.done")
+            }
+
+            if model.canKeepAndClose {
+                Button("Keep on this phone and close") { model.keepAndClose() }
+                    .buttonStyle(PressableButtonStyle(variant: .secondary, size: .md))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("summary.keep")
             }
         }
         .padding(theme.spacing[5])

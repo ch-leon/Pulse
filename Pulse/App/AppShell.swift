@@ -165,6 +165,7 @@ struct AppShell: View {
                         ? InMemoryMachinePhotoStore() as any MachinePhotoStoring
                         : FileMachinePhotoStore())
         .task {
+            container.onSessionSynced { session.sessionDidSync($0) }
             offerSavedSession()   // local, so the banner never waits for the network
             await container.bootstrap()
             // First, so a workout resumed straight away uses the right units.

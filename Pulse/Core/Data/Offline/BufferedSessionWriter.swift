@@ -96,6 +96,8 @@ final class BufferedSessionWriter: SessionWriter {
         let id: UUID
     }
     private var deliveries: [DeliveryKey: Task<Void, Error>] = [:]
+    /// Called with each session once the server has it.
+    var onSynced: ((WorkoutSession) -> Void)?
 
     /// The most recent refusal in a flush, surfaced so a permanently
     /// stuck buffer isn't silent (BAK-67). Nil while the buffer is healthy or the only
@@ -124,6 +126,10 @@ final class BufferedSessionWriter: SessionWriter {
         try await deliver(session, in: scope, automatic: false)
     }
 
+    func isKept(_ session: WorkoutSession) -> Bool {
+        store.pending.contains(session) || store.quarantined.contains(session)
+    }
+
     /// Finish and foreground/reconnect can reach the same record concurrently.
     /// The first delivery owns both its remote write and queue transition.
     private func deliver(_ session: WorkoutSession, in scope: PendingSessionStore.Scope, automatic: Bool) async throws {
@@ -135,6 +141,7 @@ final class BufferedSessionWriter: SessionWriter {
                 if store.all(in: scope).first(where: { $0.id == session.id }) == session {
                     store.remove(id: session.id, in: scope)
                 }
+                onSynced?(session)
             } catch {
                 if automatic, store.scope == scope,
                    store.all(in: scope).first(where: { $0.id == session.id }) == session,

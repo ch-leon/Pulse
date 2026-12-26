@@ -359,10 +359,12 @@ final class ActiveWorkoutModel {
     func finishAndSave(now: Date = .now, countShortenedSession: Bool = false) async {
         guard saveState != .saving, saveState != .pendingSync, saveState != .saved else { return }
         if pendingSession != nil { await retrySave(); return }
+        // Every set was skipped, so there is no workout to save.
+        guard !loggedSets.isEmpty else { endWorkout(); return }
         let sets = loggedSets.values.sorted { $0.order < $1.order }
         pendingSession = WorkoutSession(id: sessionID, workoutID: workout.id, workoutName: workout.name,
                                         startedAt: startedAt, endedAt: lastLoggedAt ?? now, sets: sets,
-                                        countsTowardRotation: !sets.isEmpty && (sets.count == steps.count || countShortenedSession))
+                                        countsTowardRotation: sets.count == steps.count || countShortenedSession)
         await attemptSave()
     }
 
@@ -373,6 +375,32 @@ final class ActiveWorkoutModel {
     func retrySave() async {
         guard saveState != .saving else { return }
         await attemptSave()
+    }
+
+    /// Whether the summary can close after a failed save without losing the workout.
+    var canKeepAndClose: Bool {
+        guard case .failed = saveState, let pendingSession else { return false }
+        return sessionWriter.isKept(pendingSession)
+    }
+
+    /// Leave the summary after a failed save. The workout waits on this phone, and Today shows it.
+    func keepAndClose() {
+        guard canKeepAndClose else { return }
+        endWorkout()
+    }
+
+    /// The app sent a waiting session by itself. If its summary is still open, close it:
+    /// saving again would add the workout to Apple Health twice (#145).
+    func sessionDidSync(_ session: WorkoutSession) {
+        guard isActive, belongsToCurrentAccount else { return }
+        switch saveState {
+        case .failed where pendingSession == session: break
+        case .pendingSync where sessionID == session.id: break
+        default: return   // a save in progress closes the summary itself
+        }
+        saveState = .saved
+        pendingSession = nil
+        endWorkout()
     }
 
     private func attemptSave() async {

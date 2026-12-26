@@ -61,6 +61,12 @@ extension HistoryRepository {
 /// is the stub seam the flow writes to until that integration lands.
 protocol SessionWriter {
     func save(_ session: WorkoutSession) async throws
+    /// Whether this phone holds the session to send later, so its summary can close safely.
+    @MainActor func isKept(_ session: WorkoutSession) -> Bool
+}
+
+extension SessionWriter {
+    @MainActor func isKept(_ session: WorkoutSession) -> Bool { false }
 }
 
 // MARK: - Real adapters (BAK-42)
