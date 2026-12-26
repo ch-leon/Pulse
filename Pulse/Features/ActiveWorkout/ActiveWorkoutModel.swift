@@ -1027,6 +1027,22 @@ final class ActiveWorkoutModel {
             .map(\.value.order).min() ?? loggedSets.count
     }
 
+    /// When this workout has the same exercise more than once, only the sets logged in
+    /// this place. `nil` when there were none.
+    private func ownSets(in group: HistoricSetGroup, forExercise exIdx: Int) -> HistoricSetGroup? {
+        let id = displayedExercise(forExercise: exIdx).id
+        guard group.workoutID == workout.id,
+              workout.exercises.indices.filter({ displayedExercise(forExercise: $0).id == id }).count > 1,
+              group.sets.contains(where: { $0.templateOrder != nil }) else { return group }
+        let isPlanned = steps.prefix(templateStepCount).contains { $0.exIdx == exIdx }
+        var own = group
+        own.sets = group.sets.filter { set in
+            guard let order = set.templateOrder else { return !isPlanned }
+            return order < templateStepCount && steps[order].exIdx == exIdx
+        }
+        return own.sets.isEmpty ? nil : own
+    }
+
     /// Fetch history for the step's exercise and cache the resulting suggestion.
     /// Kicked off by `reloadSuggestion()` on every step change (BAK-229).
     func loadSuggestion(forStepIndex i: Int) async {
@@ -1074,7 +1090,8 @@ final class ActiveWorkoutModel {
     }
 
     private func apply(_ groups: [HistoricSetGroup], for key: WorkoutSetup, step: WorkoutStep) {
-        let baseline = ProgressionBaseline.choose(from: groups, workoutID: workout.id,
+        let baseline = ProgressionBaseline.choose(from: groups.compactMap { ownSets(in: $0, forExercise: step.exIdx) },
+                                                  workoutID: workout.id,
                                                   position: position(forExercise: step.exIdx), now: startedAt)
         targetLoaded = true
         targetHistory = baseline?.group

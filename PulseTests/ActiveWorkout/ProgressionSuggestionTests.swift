@@ -66,6 +66,17 @@ final class ProgressionSuggestionTests: XCTestCase {
               [52.5, 62.5, 72.5], [8, 8, 8], "Hit all reps last time → +2.5 kg")
     }
 
+    func testPlannedBackOffSetsMoveUpFromTheirOwnWeights() {
+        let targets = [100.0, 90, 80].map { SetSpec(reps: 8, rir: 2, type: .working, weight: $0) }
+        check(suggest(targets, after: [did(100, 8), did(90, 8), did(80, 8)]),
+              [102.5, 92.5, 82.5], [8, 8, 8], "Hit all reps last time → +2.5 kg")
+    }
+
+    func testASetWithNothingLikeItLastTimeGetsNoSuggestion() {
+        check(suggest(plan(5, 5, 12), after: [did(100, 5), did(100, 5)]),
+              [102.5, 102.5], [5, 5], "Hit all reps last time → +2.5 kg")
+    }
+
     // MARK: holding
 
     func testOneShortSetHoldsEverySetAndAimsForOneMoreRep() {
@@ -133,6 +144,12 @@ final class ProgressionSuggestionTests: XCTestCase {
         // Back on the suggested weight, the plan applies again.
         let back = suggest(plan(12, 12, 12), after: last, today: [0: did(60, 12), 1: did(62.5, 9)])
         XCTAssertEqual(back[2].weight, 62.5, accuracy: 0.001)
+    }
+
+    func testAFailedAttemptIsNotFollowed() {
+        let result = suggest(plan(8, 8), after: [did(60, 8), did(60, 8)], today: [0: did(80, 0)])
+        XCTAssertEqual(result[1].weight, 62.5, accuracy: 0.001)
+        XCTAssertEqual(result[1].reps, 8)
     }
 
     func testAPyramidDoesNotFollowADifferentSetsWeight() {

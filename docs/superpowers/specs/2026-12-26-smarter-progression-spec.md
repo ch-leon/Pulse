@@ -18,7 +18,7 @@ It applies to an exercise's working sets together. It stays a suggestion: the li
 | Last time | Next time |
 | --- | --- |
 | Every set reached its planned reps | One step heavier on every set |
-| Any set short, or done lighter than the sets before it | Same weight, one more rep on each set, up to the planned reps |
+| Any set short, or done lighter than earlier sets planned alike | Same weight, one more rep on each set, up to the planned reps |
 | Reps reached, but a set logged RIR 2 or more below plan | Same weight and reps |
 | Fewer than two sets done, when two or more were planned | Same weight |
 | Three weeks or more since the exercise was trained on this setup | Same weight |
@@ -28,8 +28,11 @@ It applies to an exercise's working sets together. It stays a suggestion: the li
 - A step is the next setting on a saved machine, otherwise 2.5 kg or 5 lb.
 - A set logged without RIR is judged on reps alone.
 - Sets skipped last time don't count as a miss. Optional sets (#104) will make this explicit.
-- Pyramids and sets that work up in weight keep each set's own weight.
-- Changing the weight on a set carries on to later sets planned for the same reps.
+- Sets are planned alike when they have the same reps and the same planned weight, if any.
+- Pyramids, sets that work up in weight, and back-off sets with planned weights keep their own weight.
+- A set with nothing like it last time gets no suggestion.
+- Changing the weight on a set carries on to later sets planned alike.
+- An exercise that appears twice in a workout is compared place by place.
 - With "Auto-progress weight" off, each set repeats last time, as before.
 
 ## Which workout it compares with

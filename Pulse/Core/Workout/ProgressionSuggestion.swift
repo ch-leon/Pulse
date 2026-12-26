@@ -55,15 +55,16 @@ private struct ProgressionRule {
             return ProgressionSuggestion(weight: selectable(set.weight), reps: set.reps,
                                          rationale: "Repeat last session")
         }
-        let planned = fromLastTime(slot: input.slot)
+        guard let planned = fromLastTime(slot: input.slot) else { return nil }
         return followingToday(planned) ?? planned
     }
 
     // MARK: last time
 
-    private func fromLastTime(slot: Int) -> ProgressionSuggestion {
+    /// `nil` when nothing like this set was done, such as a skipped back-off set.
+    private func fromLastTime(slot: Int) -> ProgressionSuggestion? {
         let goal = input.targets[slot].reps
-        let base = workingWeight(slot: slot)
+        guard let base = workingWeight(slot: slot) else { return nil }
         let previous = input.last.indices.contains(slot) ? input.last[slot] : nil
 
         func hold(reps: Int, _ rationale: String) -> ProgressionSuggestion {
@@ -109,17 +110,22 @@ private struct ProgressionRule {
         }
     }
 
-    /// The weight a set is held to. Sets planned for the same reps share the heaviest
-    /// weight used so far, so dropping the weight part-way isn't a hit, while working up
-    /// (50, 60, 70) or a pyramid keeps each set's own weight.
-    private func workingWeight(slot: Int) -> Double {
-        let alike = judged.filter { input.targets[$0].reps == input.targets[slot].reps }
+    /// Planned alike: the same reps and the same planned weight, if any.
+    private func isAlike(_ a: Int, _ b: Int) -> Bool {
+        input.targets[a].reps == input.targets[b].reps && input.targets[a].weight == input.targets[b].weight
+    }
+
+    /// The weight a set is held to. Sets planned alike share the heaviest weight used so
+    /// far, so dropping the weight part-way isn't a hit, while working up (50, 60, 70), a
+    /// pyramid or planned back-off sets keep each set's own weight.
+    private func workingWeight(slot: Int) -> Double? {
+        let alike = judged.filter { isAlike($0, slot) }
         let earlier = input.last.indices.contains(slot) ? alike.filter { $0 <= slot } : alike
-        return earlier.map { input.last[$0].weight }.max() ?? heaviest(input.last).weight
+        return earlier.map { input.last[$0].weight }.max()
     }
 
     private func isLight(slot: Int) -> Bool {
-        input.last[slot].weight < workingWeight(slot: slot) - Self.tolerance
+        workingWeight(slot: slot).map { input.last[slot].weight < $0 - Self.tolerance } ?? false
     }
 
     private func heaviest(_ sets: [SessionSet]) -> SessionSet {
@@ -135,8 +141,8 @@ private struct ProgressionRule {
     private func followingToday(_ planned: ProgressionSuggestion) -> ProgressionSuggestion? {
         let goal = input.targets[input.slot].reps
         guard let previous = input.today.keys.filter({ $0 < input.slot }).max(),
-              let set = input.today[previous], input.targets[previous].reps == goal else { return nil }
-        let expected = fromLastTime(slot: previous).weight
+              let set = input.today[previous], set.reps > 0, isAlike(previous, input.slot),
+              let expected = fromLastTime(slot: previous)?.weight else { return nil }
         guard abs(expected - planned.weight) < Self.tolerance,
               abs(set.weight - expected) >= Self.tolerance else { return nil }
         return ProgressionSuggestion(weight: selectable(set.weight), reps: min(goal, set.reps),

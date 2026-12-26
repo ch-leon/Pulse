@@ -577,9 +577,9 @@ final class ActiveWorkoutModelTests: XCTestCase {
         XCTAssertEqual(m.seedWeight, 62.5, accuracy: 0.001)
     }
 
-    // The top-set fallback (planned slot has more working sets than last session)
-    // also stays inside the last session — never the multi-session max.
-    func testSlotFallbackUsesLastSessionTopSetNotHistoricMax() throws {
+    // A planned set beyond those done last session also stays inside that session —
+    // never the multi-session max.
+    func testExtraSetUsesLastSessionWeightNotHistoricMax() throws {
         let m = started()
         let lastSession = m.lastSessionSets(
             [HistoricSetGroup(id: UUID(), date: .now.addingTimeInterval(-86_400),
@@ -590,10 +590,11 @@ final class ActiveWorkoutModelTests: XCTestCase {
                                                 order: 2, reps: 8, weight: 100, type: .working)])],
             forSlot: 0)
         XCTAssertEqual(lastSession.map(\.weight), [60])
-        // Slot index 2 has no positional match in a one-set session → falls back
-        // to that session's top set, not the 100 kg of the week before.
-        let thirdSet = try XCTUnwrap(m.steps.filter { $0.exIdx == 0 }.last)
-        let suggestion = try XCTUnwrap(m.suggestion(forStep: thirdSet, history: lastSession))
+        // The second set has no counterpart in a one-set session → it uses that
+        // session's weight, not the 100 kg of the week before.
+        m.startWorkout(plannedWorkout(Array(repeating: SetSpec(reps: 12, rir: 2, type: .working), count: 2)))
+        let secondSet = try XCTUnwrap(m.steps.last)
+        let suggestion = try XCTUnwrap(m.suggestion(forStep: secondSet, history: lastSession))
         XCTAssertEqual(suggestion.weight, 60)
     }
 
@@ -792,6 +793,34 @@ final class ActiveWorkoutModelTests: XCTestCase {
         await m.awaitSuggestion()
         XCTAssertEqual(try XCTUnwrap(m.currentSuggestion).weight, 42.5, accuracy: 0.001)
         XCTAssertEqual(m.targetHistoryNote, "From Upper B")
+    }
+
+    /// Heavy sets, then lighter ones of the same exercise as a second entry.
+    private struct TwiceInOneWorkoutRepository: HistoryRepository {
+        let workoutID: UUID
+        func recentSetGroups(exerciseID: Exercise.ID) async throws -> [HistoricSetGroup] {
+            let done: [(Int, Double)] = [(5, 100), (5, 100), (12, 60), (12, 60)]
+            return [HistoricSetGroup(id: UUID(), date: .now.addingTimeInterval(-7 * 86_400), sets: done.enumerated().map {
+                SessionSet(exerciseID: exerciseID, order: $0.offset, reps: $0.element.0, weight: $0.element.1,
+                           type: .working, templateOrder: $0.offset)
+            }, workoutID: workoutID)]
+        }
+    }
+
+    func testTheSameExerciseTwiceComparesEachPlaceWithItself() async throws {
+        var workout = plannedWorkout(Array(repeating: SetSpec(reps: 5, rir: 2, type: .working), count: 2))
+        workout.exercises.append(WorkoutExercise(exercise: ActiveWorkoutSample.bench, sets:
+            Array(repeating: SetSpec(reps: 12, rir: 2, type: .working), count: 2)))
+        let m = ActiveWorkoutModel(exerciseRepo: MockSwapAlternativesRepository(),
+                                   historyRepo: TwiceInOneWorkoutRepository(workoutID: workout.id),
+                                   sessionWriter: MockSessionWriter())
+        m.startWorkout(workout); m.beginSets()
+        await m.awaitSuggestion()
+        XCTAssertEqual(m.seedWeight, 102.5, accuracy: 0.001)
+        m.jump(toExerciseIndex: 1)
+        await m.awaitSuggestion()
+        XCTAssertEqual(m.seedWeight, 62.5, accuracy: 0.001)
+        XCTAssertEqual(m.seedReps, 12)
     }
 
     // Changing the weight on one set carries on to the next, including after the
